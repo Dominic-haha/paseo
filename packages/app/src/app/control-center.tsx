@@ -160,7 +160,7 @@ const styles = {
   providerMark: { width: 36, height: 36, borderRadius: 11, backgroundColor: "#1C2D3B", alignItems: "center" as const, justifyContent: "center" as const },
   providerMarkText: { color: "#A7D9C0", fontWeight: "700" as const, fontSize: 15 },
   cardHeading: { flex: 1 },
-  agentTitle: { color: "#EAF0F6", fontSize: 14, fontWeight: "650" as const },
+  agentTitle: { color: "#EAF0F6", fontSize: 14, fontWeight: "600" as const },
   agentMeta: { color: "#8392A3", fontSize: 11, marginTop: 4, textTransform: "capitalize" as const },
   statusDot: { width: 9, height: 9, borderRadius: 5 },
   cardBottom: { flexDirection: "row" as const, alignItems: "center" as const, flexWrap: "wrap" as const, gap: 9, marginTop: 18 },
