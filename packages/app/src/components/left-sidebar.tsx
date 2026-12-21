@@ -5,6 +5,7 @@ import type { LucideIcon } from "lucide-react-native";
 import Archive from "lucide-react-native/icons/archive";
 import FolderPlus from "lucide-react-native/icons/folder-plus";
 import GitBranch from "lucide-react-native/icons/git-branch";
+import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Server from "lucide-react-native/icons/server";
 import Settings from "lucide-react-native/icons/settings";
 import { useTranslation } from "react-i18next";
@@ -556,6 +557,15 @@ function DesktopSidebarTopChrome({
         <View style={styles.chromeSpacer} />
         {DEV_BUILD_LABEL ? <DevBuildBadge label={DEV_BUILD_LABEL} /> : null}
         <View style={styles.topBarActions}>
+          <TopBarIconButton
+            onPress={() => {
+              closeSidebar();
+              router.push("/control-center");
+            }}
+            testID="sidebar-agent-command-center"
+            label="Agent Command Center"
+            icon={LayoutDashboard}
+          />
           <TopBarIconButton
             onPress={handleSearch}
             testID="sidebar-search"
