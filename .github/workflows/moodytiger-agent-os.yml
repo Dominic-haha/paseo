@@ -1,0 +1,48 @@
+name: MoodyTiger Agent OS checks
+
+on:
+  push:
+    branches:
+      - moodytiger-agent-os
+  pull_request:
+    branches:
+      - moodytiger-agent-os
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moodytiger-agent-os-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-quality:
+    name: App typecheck and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+      NPM_CONFIG_AUDIT: "false"
+      NPM_CONFIG_FUND: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build app dependencies
+        run: npm run build:app-deps
+
+      - name: Typecheck app
+        run: npm run typecheck --workspace=@getpaseo/app
+
+      - name: Lint changed application files
+        run: npx oxlint packages/app/src/app/control-center.tsx packages/app/src/navigation/root-stack.tsx packages/app/src/components/left-sidebar.tsx
