@@ -2,6 +2,19 @@ import { mcpServer } from "./mcp-server";
 import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
+  controlCenter: {
+    title: "Agent command center",
+    allAgents: "All agents",
+    allHosts: "All hosts",
+    search: "Search agents, projects, providers or hosts",
+    noHosts: "Add a host to see its agents",
+    offline: "No hosts online in this view",
+    noAgents: "No agents on the connected hosts",
+    syncError: "Agent sync failed",
+    syncing: "Syncing agents…",
+    clear: "Clear filters",
+    refresh: "Refresh",
+  },
   schedules: {
     title: "Schedules",
     active: "Active",

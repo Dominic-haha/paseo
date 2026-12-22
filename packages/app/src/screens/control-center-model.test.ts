@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import type { AggregatedAgent, HostDirectory } from "@/hooks/use-aggregated-agents";
+import { buildControlCenter } from "./control-center-model";
+
+function host(overrides: Partial<HostDirectory> = {}): HostDirectory {
+  return {
+    serverId: "office",
+    label: "Studio",
+    connectionStatus: "online",
+    agentDirectoryStatus: "ready",
+    ...overrides,
+  };
+}
+
+function agent(overrides: Partial<AggregatedAgent> = {}): AggregatedAgent {
+  return {
+    id: "a",
+    serverId: "office",
+    serverLabel: "Studio",
+    provider: "codex",
+    status: "idle",
+    turn: { phase: "idle", cancellationRequestId: null },
+    title: "Review",
+    cwd: "/projects/Shop",
+    labels: {},
+    createdAt: new Date(0),
+    lastActivityAt: new Date(0),
+    ...overrides,
+  };
+}
+
+const filters = { serverId: null, bucket: null, query: "" };
+
+describe("control center", () => {
+  it("does not count cached sessions on offline or removed hosts as live work", () => {
+    const cached = agent({ status: "running" });
+    const offline = buildControlCenter([host({ connectionStatus: "offline" })], [cached], filters);
+    expect(offline.online).toBe(0);
+    expect(offline.total).toBe(0);
+    expect(offline.empty).toBe("offline");
+    expect(buildControlCenter([], [cached], filters).empty).toBe("noHosts");
+    expect(buildControlCenter([host()], [], filters).empty).toBe("noAgents");
+  });
+
+  it("keeps pending approvals out of running and done even with no attention flag", () => {
+    const agents = [
+      agent({ id: "1", status: "running", pendingPermissionCount: 2 }),
+      agent({ id: "2", status: "running" }),
+      agent({ id: "3", status: "error", requiresAttention: true, attentionReason: "error" }),
+      agent({ id: "4", waitingOn: 1 }),
+      agent({ id: "5", requiresAttention: true, attentionReason: "finished" }),
+      agent({ id: "6" }),
+    ];
+    const model = buildControlCenter([host()], agents, { ...filters, bucket: "needs_input" });
+    expect(model.counts).toEqual({
+      needs_input: 1,
+      failed: 1,
+      attention: 1,
+      running: 1,
+      waiting: 1,
+      done: 1,
+    });
+    expect(model.total).toBe(6);
+    expect(model.rows.map((row) => row.agent.id)).toEqual(["1"]);
+  });
+
+  it("combines host, status and multi-word search without mixing matching agent IDs", () => {
+    const hosts = [host(), host({ serverId: "home", label: "Laptop" })];
+    const agents = [agent(), agent({ serverId: "home", serverLabel: "Laptop" })];
+    const result = buildControlCenter(hosts, agents, {
+      query: " Shop  CODEX review Lap ",
+      serverId: "home",
+      bucket: "done",
+    });
+    expect(result.rows.map((row) => row.agent.serverId)).toEqual(["home"]);
+    expect(result.online).toBe(2);
+    expect(
+      buildControlCenter(hosts, agents, { ...filters, serverId: "office", query: "Laptop" }).empty,
+    ).toBe("noMatches");
+    expect(buildControlCenter(hosts, agents, { ...filters, bucket: "waiting" }).empty).toBe(
+      "noMatches",
+    );
+  });
+
+  it("distinguishes a failed sync from an empty directory and recovers after reconnect", () => {
+    const cached = agent();
+    expect(
+      buildControlCenter([host({ connectionStatus: "connecting" })], [cached], filters).empty,
+    ).toBe("syncing");
+    expect(
+      buildControlCenter([host({ agentDirectoryStatus: "error_after_ready" })], [cached], filters)
+        .empty,
+    ).toBe("syncError");
+    expect(
+      buildControlCenter([host({ agentDirectoryStatus: "initial_loading" })], [cached], filters)
+        .total,
+    ).toBe(0);
+    expect(
+      buildControlCenter([host({ agentDirectoryStatus: "revalidating" })], [cached], filters).total,
+    ).toBe(1);
+    expect(buildControlCenter([host()], [cached], filters).empty).toBeNull();
+  });
+});

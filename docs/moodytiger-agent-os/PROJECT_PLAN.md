@@ -3,9 +3,9 @@
 > 项目代号：MoodyTiger Agent OS  
 > 基础项目：Paseo（Fork: `Dominic-haha/paseo`）  
 > 开发分支：`moodytiger-agent-os`  
-> 文档版本：1.0  
+> 文档版本：1.1\
 > 更新时间：2026-12-22  
-> 项目状态：实施中（第一版控制中心已提交；完整产品尚未交付）
+> 项目状态：实施中（指挥中心已通过本地检查，Android 真机验收待完成）
 
 ---
 
@@ -58,6 +58,7 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 ### 3.3 复用核心，不重复造轮子
 
 优先复用 Paseo 已有的：
+
 - Daemon 和 Agent 生命周期管理。
 - HostRuntime 与主机注册、连接、配对。
 - WebSocket 消息与 Timeline 同步。
@@ -86,6 +87,7 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 ### 4.1 Command Center（指挥中心）
 
 默认总览页，提供：
+
 - 全部 Agent 数量。
 - 正在运行数量。
 - 等待用户处理数量。
@@ -100,6 +102,7 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 ### 4.2 Agent Workspace（Agent 工作区）
 
 围绕单个 Agent 会话提供：
+
 - 实时 Timeline / 输出。
 - 指令输入和上下文补充。
 - 当前 Provider、模型和运行模式。
@@ -121,6 +124,7 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 ### 4.4 Task Center（任务中心）
 
 统一管理任务生命周期：
+
 - 草稿 / 待启动。
 - 已分配。
 - 执行中。
@@ -143,6 +147,7 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 ### 4.6 Workspace（工作区）
 
 逐步整合：
+
 - 文件浏览与预览。
 - Git 状态、Diff 和变更审查。
 - 终端。
@@ -156,12 +161,14 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 设计目标：横屏优先、信息密度适中、触控清晰、远程介入快速。
 
 推荐横屏布局：
+
 - 左侧导航栏：约 220–260 dp，显示主机、项目、Agent 和任务入口。
 - 中央工作区：主要内容区域，支持 Agent 会话和多 Agent 分屏。
 - 右侧信息面板：约 280–340 dp，可折叠，显示状态、任务信息、待审批和主机信息。
 - 底部或悬浮 Composer：可选择目标 Agent，输入并发送指令。
 
 关键交互：
+
 - 触控目标尺寸符合移动端可用性要求。
 - 横竖屏切换时保留选择和输入草稿。
 - 外接键盘可使用快捷键，但触控仍是完整路径。
@@ -173,6 +180,7 @@ Android Pad 不是桌面 UI 的缩小版。平板优先优化横屏、触控、�
 设计目标：专业工作站、键鼠高效、可承载复杂开发任务。
 
 主要布局：
+
 - 左侧：主机、项目、Agent、任务导航。
 - 中央：会话、终端、文件、Diff 等工作区。
 - 右侧：Agent 状态、任务上下文和审批信息。
@@ -209,15 +217,15 @@ Android Pad / Desktop Client
 
 ### 6.2 代码模块职责
 
-| 模块 | 规划职责 |
-|---|---|
-| `packages/app` | 共享 Expo / React Native UI；Android Pad 与 Desktop 共用业务界面 |
-| `packages/desktop` | Electron 外壳、桌面窗口、桌面专属集成 |
-| `packages/server` | Daemon、Agent 生命周期、Timeline、审批与主机端能力 |
-| `packages/client` | 客户端通信和 Daemon API |
-| `packages/protocol` | 客户端与服务端共享消息协议 |
-| `packages/relay` | 加密远程中继 |
-| `packages/cli` | 命令行与自动化入口 |
+| 模块                | 规划职责                                                         |
+| ------------------- | ---------------------------------------------------------------- |
+| `packages/app`      | 共享 Expo / React Native UI；Android Pad 与 Desktop 共用业务界面 |
+| `packages/desktop`  | Electron 外壳、桌面窗口、桌面专属集成                            |
+| `packages/server`   | Daemon、Agent 生命周期、Timeline、审批与主机端能力               |
+| `packages/client`   | 客户端通信和 Daemon API                                          |
+| `packages/protocol` | 客户端与服务端共享消息协议                                       |
+| `packages/relay`    | 加密远程中继                                                     |
+| `packages/cli`      | 命令行与自动化入口                                               |
 
 ### 6.3 状态与同步
 
@@ -230,11 +238,13 @@ Android Pad / Desktop Client
 ### 6.4 远程连接
 
 优先级：
+
 1. Paseo 现有加密 Relay。
 2. 已支持的 SSH / 受控直连。
 3. 用户明确配置的 Tailscale 等私有网络方案（需验证当前版本支持情况）。
 
 必须覆盖：
+
 - 首次配对。
 - 设备身份与授权。
 - 连接中、在线、离线、错误状态。
@@ -284,6 +294,7 @@ Android Pad / Desktop Client
 ### M0 — 工程基线与代码审计
 
 交付：
+
 - Fork 和开发分支。
 - 关键模块依赖图。
 - 当前主机连接、Agent 生命周期、审批、Timeline 的调用链。
@@ -291,12 +302,14 @@ Android Pad / Desktop Client
 - CI 基线和风险清单。
 
 验收：
+
 - 能明确指出每个新增功能对应的现有 API、Store 和组件。
 - 不破坏原有 Agent 执行和远程连接。
 
 ### M1 — Command Center 第一版
 
 交付：
+
 - 指挥中心页面。
 - Agent 总量、运行、待关注、主机统计。
 - 状态筛选。
@@ -304,6 +317,7 @@ Android Pad / Desktop Client
 - Desktop / 宽屏入口。
 
 验收：
+
 - 所有展示数据来自真实 HostRuntime。
 - 无主机、离线主机、空 Agent 列表、混合状态均正确显示。
 - 不产生不可用路由和类型错误。
@@ -311,6 +325,7 @@ Android Pad / Desktop Client
 ### M2 — Android Pad 体验
 
 交付：
+
 - 横屏三栏/可折叠布局。
 - 主机、项目、Agent 导航。
 - 触控优化。
@@ -318,6 +333,7 @@ Android Pad / Desktop Client
 - 外接键盘体验。
 
 验收：
+
 - 至少在一台真实 Android Pad 上完成基本流程。
 - 横屏布局不挤压主要会话内容。
 - 旋转屏幕不丢失草稿和当前 Agent 选择。
@@ -325,6 +341,7 @@ Android Pad / Desktop Client
 ### M3 — 远程工作闭环
 
 交付：
+
 - 配对与远程连接流程。
 - Agent 会话实时同步。
 - 远程发送指令。
@@ -332,6 +349,7 @@ Android Pad / Desktop Client
 - 断线重连和状态恢复。
 
 验收：
+
 - 平板与主机处于不同网络仍能稳定连接。
 - 连接中断后能恢复会话和 Agent 状态。
 - 权限请求能在平板正确处理。
@@ -340,12 +358,14 @@ Android Pad / Desktop Client
 ### M4 — Multi-Agent View 与 Task Center
 
 交付：
+
 - 2–4 Agent 分屏。
 - 面板选择和尺寸调整。
 - 任务状态聚合。
 - 快速切换和最近活动。
 
 验收：
+
 - 多个面板分别对应真实 Agent 会话。
 - 不重复创建 Agent 或混淆会话。
 - 每个面板的滚动和输入状态互不干扰。
@@ -353,18 +373,21 @@ Android Pad / Desktop Client
 ### M5 — Desktop 工作站升级
 
 交付：
+
 - Desktop 首页和导航优化。
 - 工作区信息层级调整。
 - 任务、终端、文件和 Diff 的整合体验。
 - 与 Pad 一致的视觉语言。
 
 验收：
+
 - 现有 Electron 生命周期、Daemon 托管和桌面窗口行为正常。
 - 原有开发工作流不退化。
 
 ### M6 — 构建、测试与发布
 
 交付：
+
 - Android APK。
 - Desktop 安装包（按实际目标操作系统构建）。
 - 安装与升级说明。
@@ -372,6 +395,7 @@ Android Pad / Desktop Client
 - 回滚和故障排查说明。
 
 验收：
+
 - CI 通过。
 - Android 真机安装及连接测试通过。
 - Desktop 安装、启动、升级和退出测试通过。
@@ -405,47 +429,22 @@ Android Pad / Desktop Client
 
 ## 10. 风险与应对
 
-| 风险 | 应对 |
-|---|---|
-| Paseo 上游快速迭代 | 保持独立分支，定期同步上游并做冲突审查 |
-| UI 与现有状态模型脱节 | 只消费 Daemon / HostRuntime 权威状态 |
-| 远程网络不稳定 | 优先复用 Relay，做好重连和状态恢复 |
-| 多 Agent 分屏性能 | 限制同时活跃视图数量，复用 Timeline 缓存 |
-| 新增任务模型造成重复 | 先使用 Workspace / Agent 现有状态聚合 |
+| 风险                       | 应对                                           |
+| -------------------------- | ---------------------------------------------- |
+| Paseo 上游快速迭代         | 保持独立分支，定期同步上游并做冲突审查         |
+| UI 与现有状态模型脱节      | 只消费 Daemon / HostRuntime 权威状态           |
+| 远程网络不稳定             | 优先复用 Relay，做好重连和状态恢复             |
+| 多 Agent 分屏性能          | 限制同时活跃视图数量，复用 Timeline 缓存       |
+| 新增任务模型造成重复       | 先使用 Workspace / Agent 现有状态聚合          |
 | Android 大屏与手机布局冲突 | 以 viewport 能力和断点设计，不仅按设备型号判断 |
-| 构建环境不一致 | 使用固定 Node 版本、锁文件和 CI 构建 |
-| 安全权限扩大 | 复用原权限模型，不绕过审批和配对 |
+| 构建环境不一致             | 使用固定 Node 版本、锁文件和 CI 构建           |
+| 安全权限扩大               | 复用原权限模型，不绕过审批和配对               |
 
 ## 11. 当前真实进度（截至 2026-12-22）
 
-### 已完成并提交到开发分支
+实现、调用链、验证记录和下一步验收见 [开发跟踪](./ROADMAP.md)。指挥中心已接入主机连接和目录同步状态。桌面和宽屏侧栏、窄屏「更多」菜单均可进入。
 
-- 已确认 GitHub Fork：`Dominic-haha/paseo`。
-- 已建立分支：`moodytiger-agent-os`。
-- 新增 `packages/app/src/app/control-center.tsx`：
-  - 聚合 Agent 与主机数据。
-  - 显示 Agent 数量、运行数量、待关注数量和主机数量。
-  - 支持状态筛选和刷新。
-  - 支持进入对应 Agent 会话。
-- 在 `packages/app/src/navigation/root-stack.tsx` 注册受保护路由。
-- 在 `packages/app/src/components/left-sidebar.tsx` 增加指挥中心入口。
-- 新增本项目开发跟踪文档 `docs/moodytiger-agent-os/ROADMAP.md`。
-- 新增专用 GitHub Actions 工作流 `.github/workflows/moodytiger-agent-os.yml`。
-
-### 尚未完成
-
-- 新页面尚未在本地完整安装依赖并通过 TypeScript、Lint 和设备测试。
-- 尚未完成 Android Pad 最终横屏布局。
-- 尚未完成多 Agent 分屏。
-- 尚未完成全局任务输入与调度闭环。
-- 尚未完成远程审批端到端验证。
-- 尚未完成跨网络真机连接验证。
-- 尚未构建可安装 APK 和 Desktop 安装包。
-- 同事提供的飞书逆向文档尚未成功读取，后续拿到内容后纳入需求对照。
-
-### 工程执行边界
-
-当前可通过 GitHub Connector 读取和提交仓库文件，但当前对话没有连接到用户本机文件系统、Android Pad 或本机构建环境。仓库级代码修改可以继续；本地安装、设备调试、签名和真实网络验收需要相应构建与设备环境。GitHub Actions 的执行结果必须以实际运行记录为准，不能仅凭工作流文件已提交就宣称 CI 通过。
+本地已完成依赖安装、构建、类型检查、Lint 和指挥中心定向测试。浏览器组件测试覆盖宽窄布局切换，Android 平板旋转、跨网连接、真实审批与断线恢复仍需真机验证。多智能体分屏、全局任务调度和安装包尚未交付。飞书逆向文档待取得后再做需求对照。
 
 ## 12. 最终交付清单
 

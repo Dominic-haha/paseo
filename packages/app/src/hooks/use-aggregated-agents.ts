@@ -4,7 +4,7 @@ import { useShallow } from "zustand/shallow";
 import { useSessionStore } from "@/stores/session-store";
 import type { AgentDirectoryEntry } from "@/types/agent-directory";
 import type { Agent } from "@/stores/session-store";
-import { getHostRuntimeStore, useHosts } from "@/runtime/host-runtime";
+import { getHostRuntimeStore, useHosts, type HostRuntimeSnapshot } from "@/runtime/host-runtime";
 import { useAllDirectoryDemand } from "./use-directory-demand";
 
 export interface AggregatedAgent extends AgentDirectoryEntry {
@@ -12,7 +12,15 @@ export interface AggregatedAgent extends AgentDirectoryEntry {
   serverLabel: string;
 }
 
+export interface HostDirectory extends Pick<
+  HostRuntimeSnapshot,
+  "serverId" | "connectionStatus" | "agentDirectoryStatus"
+> {
+  label: string;
+}
+
 export interface AggregatedAgentsResult {
+  directories: HostDirectory[];
   agents: AggregatedAgent[];
   isLoading: boolean;
   isInitialLoad: boolean;
@@ -75,6 +83,7 @@ export function useAggregatedAgents(options?: {
       prevSortedRef.current = NO_AGENTS;
       return {
         agents: NO_AGENTS,
+        directories: [],
         isLoading: false,
         isInitialLoad: false,
         isRevalidating: false,
@@ -161,16 +170,25 @@ export function useAggregatedAgents(options?: {
     const hasAnyData = stableAgents.length > 0;
 
     // Align list loading with the runtime directory-sync machine.
-    const isLoading = daemons.some((daemon) => {
-      const status =
-        runtime.getSnapshot(daemon.serverId)?.agentDirectoryStatus ?? "initial_loading";
-      return status === "initial_loading" || status === "revalidating";
+    const directories = daemons.map(({ serverId, label }): HostDirectory => {
+      const snapshot = runtime.getSnapshot(serverId);
+      return {
+        serverId,
+        label: label || serverId,
+        connectionStatus: snapshot?.connectionStatus ?? "connecting",
+        agentDirectoryStatus: snapshot?.agentDirectoryStatus ?? "initial_loading",
+      };
     });
+    const isLoading = directories.some(
+      ({ agentDirectoryStatus }) =>
+        agentDirectoryStatus === "initial_loading" || agentDirectoryStatus === "revalidating",
+    );
     const isInitialLoad = isLoading && !hasAnyData;
     const isRevalidating = isLoading && hasAnyData;
 
     return {
       agents: stableAgents,
+      directories,
       isLoading,
       isInitialLoad,
       isRevalidating,

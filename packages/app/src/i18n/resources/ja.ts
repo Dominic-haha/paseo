@@ -3,6 +3,19 @@ import { mcpServer } from "./mcp-server";
 import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
+  controlCenter: {
+    title: "エージェント管理センター",
+    allAgents: "すべてのエージェント",
+    allHosts: "すべてのホスト",
+    search: "エージェント、プロジェクト、プロバイダー、ホストを検索",
+    noHosts: "ホストを追加するとエージェントが表示されます",
+    offline: "オンラインのホストがありません",
+    noAgents: "接続済みのホストにエージェントがありません",
+    syncError: "エージェントの同期に失敗しました",
+    syncing: "エージェントを同期中…",
+    clear: "フィルターを解除",
+    refresh: "更新",
+  },
   schedules: {
     title: "スケジュール",
     active: "有効",

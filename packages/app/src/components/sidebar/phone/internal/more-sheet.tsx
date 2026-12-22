@@ -1,4 +1,5 @@
 import { router } from "expo-router";
+import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Archive from "lucide-react-native/icons/archive";
 import CircleHelp from "lucide-react-native/icons/circle-question-mark";
 import Ellipsis from "lucide-react-native/icons/ellipsis";
@@ -47,6 +48,7 @@ export interface PhoneMoreActions {
 }
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
+const dashboardLeading = <DensityIcon icon={LayoutDashboard} size="sm" color="foregroundMuted" />;
 const archivedLeading = <DensityIcon icon={Archive} size="sm" color="foregroundMuted" />;
 const schedulesLeading = (
   <DensityIcon icon={builtinSidebarNavIcon("schedules")} size="sm" color="foregroundMuted" />
@@ -89,6 +91,10 @@ export function PhoneMoreSheet({
   const openArchived = useCallback(() => {
     setCommandCenterOpen(true, { tab: "archived" });
   }, [setCommandCenterOpen]);
+  const openControlCenter = useCallback(() => {
+    closeSidebar();
+    router.navigate("/control-center");
+  }, [closeSidebar]);
   const openSchedules = useCallback(() => {
     closeSidebar();
     router.push(buildSchedulesRoute());
@@ -143,6 +149,13 @@ export function PhoneMoreSheet({
           onSelect={openArchived}
         >
           {t("sidebar.archived.title")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          testID="sidebar-agent-command-center"
+          leading={dashboardLeading}
+          onSelect={openControlCenter}
+        >
+          {t("controlCenter.title")}
         </DropdownMenuItem>
         <DropdownMenuItem
           testID="sidebar-schedules"

@@ -3,6 +3,19 @@ import { mcpServer } from "./mcp-server";
 import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
+  controlCenter: {
+    title: "مركز التحكم بالوكلاء",
+    allAgents: "كل الوكلاء",
+    allHosts: "كل المضيفين",
+    search: "البحث عن وكلاء أو مشاريع أو مزوّدين أو مضيفين",
+    noHosts: "أضف مضيفًا لعرض وكلائه",
+    offline: "لا يوجد مضيفون متصلون في هذا العرض",
+    noAgents: "لا يوجد وكلاء على المضيفين المتصلين",
+    syncError: "تعذّرت مزامنة الوكلاء",
+    syncing: "جارٍ مزامنة الوكلاء…",
+    clear: "مسح عوامل التصفية",
+    refresh: "تحديث",
+  },
   schedules: {
     title: "الجداول",
     active: "نشطة",

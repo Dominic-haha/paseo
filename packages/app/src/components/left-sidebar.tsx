@@ -538,6 +538,7 @@ function DesktopSidebarTopChrome({
   searchLabel: string;
   newWorkspaceLabel: string;
 }) {
+  const { t } = useTranslation();
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
   const setCommandCenterOpen = useKeyboardShortcutsStore((state) => state.setCommandCenterOpen);
   const searchKeys = useShortcutKeys(builtinSidebarNavShortcutAction("search"));
@@ -546,6 +547,10 @@ function DesktopSidebarTopChrome({
     setCommandCenterOpen(true);
   }, [setCommandCenterOpen]);
   const handleNewWorkspace = useOpenNewWorkspace(closeSidebar);
+  const openControlCenter = useCallback(() => {
+    closeSidebar();
+    router.navigate("/control-center");
+  }, [closeSidebar]);
   const showSidebarToggle = !hasTopLeftWindowControls && (isDocked || active);
 
   return (
@@ -558,12 +563,9 @@ function DesktopSidebarTopChrome({
         {DEV_BUILD_LABEL ? <DevBuildBadge label={DEV_BUILD_LABEL} /> : null}
         <View style={styles.topBarActions}>
           <TopBarIconButton
-            onPress={() => {
-              closeSidebar();
-              router.push("/control-center");
-            }}
+            onPress={openControlCenter}
             testID="sidebar-agent-command-center"
-            label="Agent Command Center"
+            label={t("controlCenter.title")}
             icon={LayoutDashboard}
           />
           <TopBarIconButton

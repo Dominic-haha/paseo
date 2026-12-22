@@ -3,6 +3,19 @@ import { mcpServer } from "./mcp-server";
 import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
+  controlCenter: {
+    title: "에이전트 관제 센터",
+    allAgents: "모든 에이전트",
+    allHosts: "모든 호스트",
+    search: "에이전트, 프로젝트, 제공업체 또는 호스트 검색",
+    noHosts: "호스트를 추가하면 에이전트가 표시됩니다",
+    offline: "온라인 호스트가 없습니다",
+    noAgents: "연결된 호스트에 에이전트가 없습니다",
+    syncError: "에이전트 동기화 실패",
+    syncing: "에이전트 동기화 중…",
+    clear: "필터 지우기",
+    refresh: "새로 고침",
+  },
   schedules: {
     title: "예약 작업",
     active: "활성",

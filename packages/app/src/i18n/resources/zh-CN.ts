@@ -3,6 +3,19 @@ import { mcpServer } from "./mcp-server";
 import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
+  controlCenter: {
+    title: "智能体指挥中心",
+    allAgents: "全部智能体",
+    allHosts: "全部主机",
+    search: "搜索智能体、项目、服务商或主机",
+    noHosts: "添加主机后即可查看智能体",
+    offline: "当前范围内没有在线主机",
+    noAgents: "已连接的主机暂无智能体",
+    syncError: "智能体同步失败",
+    syncing: "正在同步智能体…",
+    clear: "清除筛选",
+    refresh: "刷新",
+  },
   schedules: {
     title: "计划任务",
     active: "生效中",

@@ -3,6 +3,19 @@ import { mcpServer } from "./mcp-server";
 import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
+  controlCenter: {
+    title: "Centre de contrôle des agents",
+    allAgents: "Tous les agents",
+    allHosts: "Tous les hôtes",
+    search: "Rechercher un agent, projet, fournisseur ou hôte",
+    noHosts: "Ajoutez un hôte pour voir ses agents",
+    offline: "Aucun hôte en ligne dans cette vue",
+    noAgents: "Aucun agent sur les hôtes connectés",
+    syncError: "Échec de la synchronisation des agents",
+    syncing: "Synchronisation des agents…",
+    clear: "Effacer les filtres",
+    refresh: "Actualiser",
+  },
   schedules: {
     title: "Planifications",
     active: "Actives",
