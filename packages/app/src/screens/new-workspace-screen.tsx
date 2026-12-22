@@ -5,7 +5,10 @@ import { prepareImageAttachmentsForSend } from "@/attachments/service";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { router } from "expo-router";
 import { useIsFocused } from "expo-router/react-navigation";
+import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
+import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Text, View } from "react-native";
@@ -1796,7 +1799,19 @@ function NewWorkspaceLayout({
   onImportSession: () => void;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const openCenter = useCallback(() => router.navigate("/control-center"), []);
   // In the header on compact layouts, under the composer otherwise.
+  const centerButton = (
+    <Button
+      variant="outline"
+      leftIcon={LayoutDashboard}
+      onPress={openCenter}
+      testID="new-workspace-control-center"
+    >
+      {t("controlCenter.title")}
+    </Button>
+  );
   const importSessionButton = <ImportSessionButton compact={isCompact} onPress={onImportSession} />;
   // Compact has no title: the fields name themselves. The free space above pushes them down onto
   // the composer, where the thumb is.
@@ -1819,7 +1834,7 @@ function NewWorkspaceLayout({
         <MenuHeader
           borderless
           testID="new-workspace-header"
-          rightContent={isCompact ? importSessionButton : undefined}
+          rightContent={isCompact ? importSessionButton : centerButton}
         />
       )}
       <View style={styles.content}>

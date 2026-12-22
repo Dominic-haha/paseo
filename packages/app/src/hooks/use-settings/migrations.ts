@@ -26,7 +26,7 @@ export async function migrateAppSettings(
   settings: AppSettings,
   storage: KeyValueStorage,
   stored?: PersistedAppSettings,
-  options: { native?: boolean } = {},
+  options: { native?: boolean; tabletPreview?: boolean } = {},
 ): Promise<AppSettings> {
   const migrationMarker = await readValidatedJson(
     storage,
@@ -47,6 +47,14 @@ export async function migrateAppSettings(
   if (options.native && !applied.has(MOBILE_CONTENT_16_MIGRATION)) {
     migrated = migrated.contentFontSize === 15 ? { ...migrated, contentFontSize: 16 } : migrated;
     applied.add(MOBILE_CONTENT_16_MIGRATION);
+    addedMigration = true;
+  }
+
+  // Preview 1 persisted "system" on first launch. Leave explicit languages and later changes alone.
+  const chineseDefault = "tablet-preview-zh-CN";
+  if (options.tabletPreview && !applied.has(chineseDefault)) {
+    if (migrated.language === "system") migrated = { ...migrated, language: "zh-CN" };
+    applied.add(chineseDefault);
     addedMigration = true;
   }
 

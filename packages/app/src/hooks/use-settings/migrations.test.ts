@@ -147,3 +147,16 @@ describe("migrateAppSettings", () => {
     expect(appliedIds(recovered)).toEqual(["steer-default"]);
   });
 });
+
+it("starts the tablet preview in Chinese once and respects later language choices", async () => {
+  const storage = createInMemoryKeyValueStorage();
+  const options = { tabletPreview: true };
+  const original = { ...DEFAULT_CLIENT_SETTINGS, language: "system" as const };
+  expect((await migrateAppSettings(original, storage, undefined, options)).language).toBe("zh-CN");
+  expect((await migrateAppSettings(original, storage, undefined, options)).language).toBe("system");
+  const explicit = { ...original, language: "ja" as const };
+  expect(
+    (await migrateAppSettings(explicit, createInMemoryKeyValueStorage(), undefined, options))
+      .language,
+  ).toBe("ja");
+});

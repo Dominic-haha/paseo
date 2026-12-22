@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
   controlCenter: {
+    split: "분할 화면",
+    pin: "분할 화면에 {{name}} 추가",
+    unpin: "분할 화면에서 {{name}} 제거",
+    full: "패널 하나를 닫고 추가하세요",
+    choose: "에이전트 선택",
+    resize: "열 너비 조정",
+    expand: "패널 확대",
+    restore: "모든 패널 표시",
+    missing: "세션을 사용할 수 없습니다",
     title: "에이전트 관제 센터",
     allAgents: "모든 에이전트",
     allHosts: "모든 호스트",

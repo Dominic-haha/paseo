@@ -3,6 +3,15 @@ import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
   controlCenter: {
+    split: "Split view",
+    pin: "Add {{name}} to split view",
+    unpin: "Remove {{name}} from split view",
+    full: "Close a pane to add another",
+    choose: "Choose agents",
+    resize: "Adjust column widths",
+    expand: "Expand pane",
+    restore: "Show all panes",
+    missing: "Session unavailable",
     title: "Agent command center",
     allAgents: "All agents",
     allHosts: "All hosts",

@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
   controlCenter: {
+    split: "Vue partagée",
+    pin: "Ajouter {{name}} à la vue partagée",
+    unpin: "Retirer {{name}} de la vue partagée",
+    full: "Fermez un volet pour en ajouter un autre",
+    choose: "Choisir les agents",
+    resize: "Ajuster la largeur des colonnes",
+    expand: "Agrandir le volet",
+    restore: "Afficher les volets",
+    missing: "Session indisponible",
     title: "Centre de contrôle des agents",
     allAgents: "Tous les agents",
     allHosts: "Tous les hôtes",

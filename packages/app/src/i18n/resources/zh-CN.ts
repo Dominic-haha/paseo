@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
   controlCenter: {
+    split: "分屏",
+    pin: "将「{{name}}」加入分屏",
+    unpin: "将「{{name}}」移出分屏",
+    full: "已满，关闭一个面板后可继续添加",
+    choose: "选择智能体",
+    resize: "调整分屏宽度",
+    expand: "放大面板",
+    restore: "恢复分屏",
+    missing: "会话不可用",
     title: "智能体指挥中心",
     allAgents: "全部智能体",
     allHosts: "全部主机",

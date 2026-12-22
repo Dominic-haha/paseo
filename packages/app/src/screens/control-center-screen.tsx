@@ -1,5 +1,15 @@
+import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
+import Import from "lucide-react-native/icons/import";
+import { useImportSession } from "@/hooks/use-import-session";
+import { useSessionStore } from "@/stores/session-store";
+import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import { planTimelineResumeFetch } from "@/timeline/timeline-sync-plan";
+import { useOptionalToast } from "@/contexts/toast-context";
 import { router } from "expo-router";
-import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Check from "lucide-react-native/icons/check";
+import Columns2 from "lucide-react-native/icons/columns-2";
+import ListFilter from "lucide-react-native/icons/list-filter";
+import { ControlCenterPanes } from "./control-center-panes";
 import PanelRight from "lucide-react-native/icons/panel-right";
 import Plus from "lucide-react-native/icons/plus";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
@@ -29,7 +39,16 @@ import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { useAddHost } from "@/hosts/add-host";
 import { buildNewWorkspaceRoute, buildSettingsSectionRoute } from "@/utils/host-routes";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
-import { buildControlCenter, directoryState } from "./control-center-model";
+import {
+  buildControlCenter,
+  directoryState,
+  closePane,
+  emptySplit,
+  MAX_PANES,
+  MIN_SPLIT_WIDTH,
+  pinAgent,
+  sessionKey,
+} from "./control-center-model";
 
 function openAgent(agent: AggregatedAgent) {
   navigateToAgent({ serverId: agent.serverId, agentId: agent.id, asTab: true });
@@ -41,48 +60,119 @@ interface AgentRow {
 }
 
 function agentKey({ agent }: AgentRow) {
-  return JSON.stringify([agent.serverId, agent.id]);
+  return sessionKey(agent);
 }
 
-function renderAgent({ item }: { item: AgentRow }) {
-  return <AgentCard agent={item.agent} bucket={item.bucket} />;
+const RAIL_WIDTH = 248;
+const HOST_WIDTH = 288;
+const COLUMN_RATIOS = [0.5, 0.6, 0.4];
+
+function panelLayout(
+  width: number,
+  compact: boolean,
+  split: boolean,
+  railCollapsed: boolean,
+  choosing: boolean,
+  hosts: number,
+) {
+  const canDock = width >= MIN_SPLIT_WIDTH + RAIL_WIDTH && !compact;
+  const rail = split && canDock && !railCollapsed;
+  const picker = split && !canDock && choosing;
+  const listVisible = !split || rail || picker;
+  const showToggle =
+    !compact &&
+    hosts > 0 &&
+    (split ? width >= MIN_SPLIT_WIDTH + HOST_WIDTH + (rail ? RAIL_WIDTH : 0) : width >= 840);
+  return { canDock, rail, picker, listVisible, showToggle };
 }
 
-const AgentCard = memo(function AgentCard({ agent, bucket }: AgentRow) {
+function statusText(agent: AggregatedAgent, label: string) {
+  const pending = agent.pendingPermissionCount ?? 0;
+  return pending > 0 ? label + " · " + pending : label;
+}
+
+function useActivityTime(date: Date) {
+  const { t } = useTranslation();
+  const label = useCompactTimeAgo(date);
+  if (label === "now") return t("devices.time.justNow");
+  const match = /^(\d+)([mhd])$/.exec(label);
+  if (!match) return label;
+  const count = Number(match[1]);
+  if (match[2] === "m") return t("devices.time.minutesAgo", { count });
+  if (match[2] === "h") return t("devices.time.hoursAgo", { count });
+  return t("devices.time.daysAgo", { count });
+}
+
+const AgentCard = memo(function AgentCard({
+  agent,
+  bucket,
+  rail,
+  pinned,
+  full,
+  onPin,
+}: AgentRow & {
+  rail: boolean;
+  pinned: boolean;
+  full: boolean;
+  onPin: (agent: AggregatedAgent) => void;
+}) {
   const { t } = useTranslation();
   const icon = useProviderIcon(agent.provider, agent.serverId);
-  const time = useCompactTimeAgo(agent.lastActivityAt);
+  const time = useActivityTime(agent.lastActivityAt);
   const open = useCallback(() => openAgent(agent), [agent]);
+  const pin = useCallback(() => onPin(agent), [agent, onPin]);
   const project = agent.projectPlacement?.projectName || agent.cwd;
+  const name = agent.title?.trim() || t("schedules.untitledAgent");
+  const disabled = full && !pinned;
+  const pinLabel = pinned ? name : t("controlCenter.pin", { name });
+  const status = statusText(agent, getStatusBucketLabel(bucket, t));
   return (
-    <PressHighlight
-      accessibilityRole="button"
-      testID={`control-agent-${agent.serverId}-${agent.id}`}
-      onPress={open}
-      style={styles.card}
-      highlightStyle={styles.selected}
-    >
-      <DensityIcon icon={icon} size="md" color="foreground" />
-      <View style={styles.copy}>
-        <Text style={styles.title} numberOfLines={1}>
-          {agent.title?.trim() || t("schedules.untitledAgent")}
-        </Text>
-        <Text style={styles.muted} numberOfLines={1}>
-          {agent.provider} · {agent.serverLabel}
-        </Text>
-        <Text style={styles.muted} numberOfLines={1} ellipsizeMode="middle">
-          {project}
-        </Text>
-      </View>
-      <View style={styles.trailing}>
-        <Text style={[styles.label, styles[bucket]]}>
-          {getStatusBucketLabel(bucket, t)}
-          {(agent.pendingPermissionCount ?? 0) > 0 ? ` · ${agent.pendingPermissionCount}` : ""}
-        </Text>
-        <Text style={styles.muted}>{time}</Text>
-      </View>
-      <DensityIcon icon={ChevronRight} size="sm" color="foregroundMuted" />
-    </PressHighlight>
+    <View style={[styles.card, pinned && styles.chosen]}>
+      <PressHighlight
+        accessibilityRole="button"
+        testID={`control-agent-${agent.serverId}-${agent.id}`}
+        onPress={rail ? pin : open}
+        disabled={rail && disabled}
+        style={[styles.cardBody, rail && styles.condensed]}
+        highlightStyle={styles.selected}
+      >
+        <DensityIcon icon={icon} size="md" color="foreground" />
+        <View style={styles.copy}>
+          <Text style={styles.title} numberOfLines={1}>
+            {name}
+          </Text>
+
+          <Text style={styles.muted} numberOfLines={1} ellipsizeMode="middle">
+            {agent.provider} · {project}
+          </Text>
+          {rail ? (
+            <Text style={[styles.label, styles[bucket]]} numberOfLines={1}>
+              {status} · {time}
+            </Text>
+          ) : null}
+        </View>
+        {!rail ? (
+          <View style={styles.trailing}>
+            <Text style={[styles.label, styles[bucket]]}>{status}</Text>
+            <Text style={styles.muted} numberOfLines={1}>
+              {agent.serverLabel} · {time}
+            </Text>
+          </View>
+        ) : null}
+      </PressHighlight>
+      <Button
+        variant="ghost"
+        leftIcon={pinned ? Check : Columns2}
+        disabled={disabled}
+        style={styles.action}
+        accessibilityLabel={disabled ? t("controlCenter.full") : pinLabel}
+        testID={`control-pin-${agent.serverId}-${agent.id}`}
+        aria-selected={pinned}
+        onPress={pin}
+      >
+        {!rail && !pinned && !full ? t("controlCenter.split") : null}
+      </Button>
+    </View>
   );
 });
 
@@ -209,7 +299,11 @@ function StatusOption({
       highlightStyle={styles.selected}
       style={[styles.metric, active && styles.selected, active && styles.activeMetric]}
     >
-      <Text style={[styles.count, status && styles[status]]}>{count}</Text>
+      <Text
+        style={[styles.count, count === 0 && styles.muted, count > 0 && status && styles[status]]}
+      >
+        {count}
+      </Text>
       <Text style={styles.label}>
         {status ? getStatusBucketLabel(status, t) : t("controlCenter.allAgents")}
       </Text>
@@ -231,27 +325,99 @@ export function ControlCenterScreen({
   const [bucket, setBucket] = useState<StatusBucket | null>(null);
   const [width, setWidth] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
+  const [splitHosts, setSplitHosts] = useState(false);
   const model = useMemo(
     () => buildControlCenter(directories, agents, { query, serverId, bucket }),
     [directories, agents, query, serverId, bucket],
   );
   const { empty, selected, online, total, counts, rows } = model;
-  const showToggle = width >= 840 && !compact && directories.length > 0;
-  const side = showToggle && !collapsed;
+  const [selection, setSelection] = useState(emptySplit);
+  const [railCollapsed, setRailCollapsed] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [ratioIndex, setRatioIndex] = useState(0);
+  const ratio = COLUMN_RATIOS[ratioIndex];
+  const count = selection.panes.length;
+  const [overview, setOverview] = useState(false);
+  const toggleOverview = useCallback(() => {
+    setOverview((value) => !value);
+    setChoosing(false);
+  }, []);
+  const split = count > 0 && !overview;
+  const { canDock, rail, picker, listVisible, showToggle } = panelLayout(
+    width,
+    compact,
+    split,
+    railCollapsed,
+    choosing,
+    directories.length,
+  );
+  const toggleList = useCallback(() => {
+    if (canDock) setRailCollapsed((value) => !value);
+    else setChoosing((value) => !value);
+  }, [canDock]);
+  const resize = useCallback(() => setRatioIndex((i) => (i + 1) % COLUMN_RATIOS.length), []);
+  const activate = useCallback(
+    (key: string) =>
+      setSelection((current) => (current.active === key ? current : { ...current, active: key })),
+    [],
+  );
+  const close = useCallback(
+    (key: string) => setSelection((current) => closePane(current, key)),
+    [],
+  );
+  const pin = useCallback((agent: AggregatedAgent) => {
+    setSelection((current) => pinAgent(current, agent));
+    setOverview(false);
+    setChoosing(false);
+  }, []);
+  const renderAgent = useCallback(
+    ({ item }: { item: AgentRow }) => (
+      <AgentCard
+        {...item}
+        rail={rail}
+        onPin={pin}
+        pinned={selection.panes.some((pane) => pane.key === agentKey(item))}
+        full={count === MAX_PANES}
+      />
+    ),
+    [rail, pin, selection.panes, count],
+  );
+  const side = showToggle && (split ? splitHosts : !collapsed);
+  const history = useImportSession({ serverId: selected?.serverId });
+  const toast = useOptionalToast();
+  const sync = useCallback(() => {
+    refreshAll();
+    // Reading the shared timeline doesn't reload a provider process or interrupt an active turn.
+    for (const { serverId: host, agentId } of selection.panes) {
+      const session = useSessionStore.getState().sessions[host];
+      if (
+        !session ||
+        !directories.some((h) => h.serverId === host && h.connectionStatus === "online")
+      )
+        continue;
+      const cursor = session.agentTimelineCursor.get(agentId);
+      void getHostRuntimeStore()
+        .fetchAgentTimeline(host, agentId, planTimelineResumeFetch(cursor))
+        .catch(() => toast?.error(t("controlCenter.syncError")));
+    }
+  }, [refreshAll, selection.panes, directories, toast, t]);
   const showActionLabel = width >= 600 && !compact;
   const canCreate = selected ? selected.connectionStatus === "online" : online > 0;
   const onLayout = useCallback(
     (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width),
     [],
   );
-  const toggleHosts = useCallback(() => setCollapsed((value) => !value), []);
+  const toggleHosts = useCallback(() => {
+    if (split) setSplitHosts((value) => !value);
+    else setCollapsed((value) => !value);
+  }, [split]);
   const createWorkspace = useCallback(
     () => router.push(buildNewWorkspaceRoute({ serverId: selected?.serverId })),
     [selected?.serverId],
   );
   const openMatch = useCallback(() => {
-    if (rows.length === 1) openAgent(rows[0].agent);
-  }, [rows]);
+    if (rows.length === 1) (split ? pin : openAgent)(rows[0].agent);
+  }, [rows, split, pin]);
   const clearFilters = useCallback(() => {
     setQuery("");
     setBucket(null);
@@ -273,12 +439,45 @@ export function ControlCenterScreen({
   const actions = useMemo(
     () => (
       <View style={styles.row}>
+        {count > 0 ? (
+          <Button
+            testID="control-overview"
+            variant="ghost"
+            onPress={toggleOverview}
+            leftIcon={overview ? Columns2 : LayoutDashboard}
+            accessibilityLabel={overview ? t("controlCenter.split") : t("controlCenter.title")}
+          >
+            {overview ? t("controlCenter.split") + " · " + count : null}
+          </Button>
+        ) : null}
+        {split ? (
+          <Button
+            variant={listVisible ? "secondary" : "ghost"}
+            leftIcon={ListFilter}
+            onPress={toggleList}
+            testID="control-choose"
+            aria-expanded={listVisible}
+            accessibilityLabel={t("controlCenter.choose")}
+          >
+            {showActionLabel ? t("controlCenter.choose") : null}
+          </Button>
+        ) : null}
+        {split && count > 1 && width >= MIN_SPLIT_WIDTH ? (
+          <Button
+            variant="outline"
+            testID="control-resize"
+            accessibilityLabel={t("controlCenter.resize")}
+            onPress={resize}
+          >
+            {Math.round(ratio * 100)} / {Math.round((1 - ratio) * 100)}
+          </Button>
+        ) : null}
         {directories.length > 0 ? (
           <Button
             variant="ghost"
             leftIcon={RefreshCw}
             accessibilityLabel={t("controlCenter.refresh")}
-            onPress={refreshAll}
+            onPress={sync}
             loading={isLoading}
             disabled={!online}
           />
@@ -288,11 +487,12 @@ export function ControlCenterScreen({
             variant="ghost"
             leftIcon={PanelRight}
             accessibilityLabel={t("sidebar.actions.hosts")}
+            testID="control-toggle-hosts"
             aria-expanded={side}
             onPress={toggleHosts}
           />
         ) : null}
-        {canCreate ? (
+        {canCreate && !split ? (
           <Button
             variant="default"
             leftIcon={Plus}
@@ -305,9 +505,18 @@ export function ControlCenterScreen({
       </View>
     ),
     [
+      split,
+      overview,
+      toggleOverview,
+      listVisible,
+      toggleList,
+      count,
+      width,
+      resize,
+      ratio,
       directories.length,
       t,
-      refreshAll,
+      sync,
       isLoading,
       online,
       showToggle,
@@ -319,45 +528,77 @@ export function ControlCenterScreen({
     ],
   );
 
+  const importAction = useMemo(
+    () =>
+      canCreate ? (
+        <Button
+          variant="outline"
+          leftIcon={Import}
+          onPress={history.open}
+          testID="control-import"
+          style={styles.importButton}
+        >
+          {t("importSession.title")}
+        </Button>
+      ) : null,
+    [canCreate, history.open, t],
+  );
   const header = useMemo(
     () => (
       <View style={styles.stack}>
-        {!side ? hostOptions : null}
+        {!side && (!rail || directories.length > 1) ? hostOptions : null}
+        {rail ? importAction : null}
+        {count === MAX_PANES ? <Text style={styles.muted}>{t("controlCenter.full")}</Text> : null}
         {directories.length > 0 ? (
           <>
             <View style={styles.row}>
-              <SearchField
-                value={query}
-                onChangeText={setQuery}
-                placeholder={t("controlCenter.search")}
-                clearAccessibilityLabel={t("shell.commandCenter.clearSearch")}
-                clearOnEscape
-                fullWidth
-                variant="card"
-                onSubmitEditing={openMatch}
-              />
-            </View>
-            <ScrollView
-              horizontal
-              style={styles.strip}
-              contentContainerStyle={styles.row}
-              keyboardShouldPersistTaps="handled"
-            >
-              {[null, ...STATUS_BUCKET_ORDER].map((status) => (
-                <StatusOption
-                  key={status ?? "all"}
-                  status={status}
-                  active={status === bucket}
-                  count={status ? counts[status] : total}
-                  onSelect={setBucket}
+              <View style={styles.list}>
+                <SearchField
+                  value={query}
+                  onChangeText={setQuery}
+                  placeholder={
+                    rail ? t("importSession.searchPlaceholder") : t("controlCenter.search")
+                  }
+                  clearAccessibilityLabel={t("shell.commandCenter.clearSearch")}
+                  clearOnEscape
+                  fullWidth
+                  variant="card"
+                  onSubmitEditing={openMatch}
                 />
-              ))}
-            </ScrollView>
+              </View>
+              {!rail ? importAction : null}
+            </View>
+            <View style={styles.filters}>
+              {[null, ...STATUS_BUCKET_ORDER]
+                .filter((status) => !rail || !status || counts[status] > 0 || status === bucket)
+                .map((status) => (
+                  <StatusOption
+                    key={status ?? "all"}
+                    status={status}
+                    active={status === bucket}
+                    count={status ? counts[status] : total}
+                    onSelect={setBucket}
+                  />
+                ))}
+            </View>
           </>
         ) : null}
       </View>
     ),
-    [side, hostOptions, directories.length, query, t, openMatch, bucket, counts, total],
+    [
+      count,
+      side,
+      rail,
+      importAction,
+      hostOptions,
+      directories.length,
+      query,
+      t,
+      openMatch,
+      bucket,
+      counts,
+      total,
+    ],
   );
 
   const emptyView = useMemo(
@@ -386,23 +627,38 @@ export function ControlCenterScreen({
       ) : null,
     [empty, t, clearFilters, isLoading, refreshAll, addHost],
   );
+  const title = showToggle ? `moodytiger · ${t("controlCenter.title")}` : t("controlCenter.title");
   return (
     <View style={styles.screen} onLayout={onLayout}>
+      {history.sheet}
       <MenuHeader
-        title={showToggle ? `MoodyTiger · ${t("controlCenter.title")}` : t("controlCenter.title")}
+        title={split ? t("controlCenter.split") + " · " + count + "/" + MAX_PANES : title}
         rightContent={actions}
       />
       <View style={styles.body}>
-        <FlatList
-          style={styles.list}
-          contentContainerStyle={styles.content}
-          data={rows}
-          ListHeaderComponent={header}
-          keyboardShouldPersistTaps="handled"
-          keyExtractor={agentKey}
-          renderItem={renderAgent}
-          ListEmptyComponent={emptyView}
-        />
+        {listVisible ? (
+          <FlatList
+            style={rail ? styles.rail : styles.list}
+            contentContainerStyle={[styles.content, rail && styles.railContent]}
+            data={rows}
+            ListHeaderComponent={header}
+            keyboardShouldPersistTaps="handled"
+            keyExtractor={agentKey}
+            renderItem={renderAgent}
+            ListEmptyComponent={emptyView}
+          />
+        ) : null}
+        {count > 0 ? (
+          <ControlCenterPanes
+            selection={selection}
+            agents={agents}
+            directories={directories}
+            hidden={overview || picker}
+            ratio={ratio}
+            onActivate={activate}
+            onClose={close}
+          />
+        ) : null}
         {side ? (
           <View testID="control-host-panel" style={styles.side}>
             <View style={styles.sideHeader}>
@@ -438,7 +694,7 @@ const styles = StyleSheet.create((theme) => ({
   row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   strip: { flexGrow: 0 },
   side: {
-    width: 288,
+    width: HOST_WIDTH,
     backgroundColor: theme.colors.surface1,
     borderStartWidth: 1,
     borderColor: theme.colors.border,
@@ -457,20 +713,27 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
   },
   inlineHost: { maxWidth: 220 },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1], alignItems: "center" },
+  importButton: { alignSelf: "flex-start", minHeight: TOUCH_TARGET },
+  chosen: {
+    backgroundColor: theme.colorScheme === "light" ? "#EAE1D2" : theme.colors.surfaceSelected,
+  },
   metric: {
+    flexDirection: "row",
+    alignItems: "center",
     borderRadius: theme.borderRadius.lg,
-    minWidth: 96,
+    minWidth: 0,
     minHeight: TOUCH_TARGET,
     paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    gap: theme.spacing[1],
+    borderBottomWidth: 2,
+    borderColor: "transparent",
+    gap: theme.spacing[2],
   },
-  activeMetric: { borderColor: theme.colors.accent },
+  activeMetric: { borderColor: "#F37434" },
   selected: { backgroundColor: theme.colors.surfaceSelected },
   count: {
-    fontSize: theme.fontSize["2xl"],
+    fontSize: theme.fontSize.content,
     fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foreground,
     fontVariant: ["tabular-nums"],
@@ -492,13 +755,32 @@ const styles = StyleSheet.create((theme) => ({
   needs_input: { color: theme.colors.statusWarning },
   attention: { color: theme.colors.statusWarning },
   done: { color: theme.colors.foregroundMuted },
+  action: { minHeight: TOUCH_TARGET, minWidth: TOUCH_TARGET },
+  rail: {
+    backgroundColor: theme.colorScheme === "light" ? "#F8F4EE" : theme.colors.surface1,
+    flexGrow: 0,
+    flexShrink: 0,
+    width: RAIL_WIDTH,
+    borderEndWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  railContent: { padding: theme.spacing[2] },
+  condensed: { padding: theme.spacing[2], gap: theme.spacing[2] },
   card: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: theme.borderRadius.xl,
-    backgroundColor: theme.colors.surface1,
-    borderColor: theme.colors.border,
-    borderWidth: 1,
+    borderRadius: theme.borderRadius.md,
+    overflow: "hidden",
+    backgroundColor: theme.colorScheme === "light" ? "#FAFBF9" : theme.colors.surface1,
+    borderColor: theme.colorScheme === "light" ? "#EAE1D2" : theme.colors.border,
+    borderBottomWidth: 1,
+    paddingEnd: theme.spacing[1],
+  },
+  cardBody: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
     padding: theme.spacing[3],
     gap: theme.spacing[3],
   },

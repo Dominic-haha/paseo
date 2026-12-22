@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
   controlCenter: {
+    split: "عرض مقسّم",
+    pin: "إضافة {{name}} إلى العرض المقسّم",
+    unpin: "إزالة {{name}} من العرض المقسّم",
+    full: "أغلق لوحة لإضافة أخرى",
+    choose: "اختيار الوكلاء",
+    resize: "ضبط عرض الأعمدة",
+    expand: "تكبير اللوحة",
+    restore: "عرض كل اللوحات",
+    missing: "الجلسة غير متاحة",
     title: "مركز التحكم بالوكلاء",
     allAgents: "كل الوكلاء",
     allHosts: "كل المضيفين",

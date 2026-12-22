@@ -8,6 +8,11 @@ import { i18n } from "@/i18n/i18next";
 import { ViewportProvider } from "@/shell-layout/viewport-provider";
 import { ControlCenterScreen } from "./control-center-screen";
 
+const openHistory = vi.fn();
+vi.mock("@/hooks/use-import-session", () => ({
+  useImportSession: () => ({ open: openHistory, sheet: null }),
+}));
+
 const insets = { top: 0, left: 0, right: 0, bottom: 0 };
 const host: HostDirectory = {
   serverId: "office",
@@ -119,5 +124,65 @@ describe("control center screen", () => {
     expect(refresh).toHaveBeenCalledOnce();
     rerender(screen([host], [agent]));
     expect(queryByTestId("control-agent-office-abc")).toBeTruthy();
+  });
+});
+
+// Isolate the pane host from transport. The uncontrolled field loses its value on remount.
+vi.mock("@/agent-embed", () => ({
+  AgentEmbed: ({ serverId, agentId }: { serverId: string; agentId: string }) => (
+    <input data-testid={`draft-${serverId}-${agentId}`} />
+  ),
+}));
+
+describe("split sessions", () => {
+  it("keeps both drafts through resize, zoom, tabs and a host reconnect", async () => {
+    const home = { ...host, serverId: "home", label: "Laptop" };
+    const agents = [agent, { ...agent, serverId: "home", serverLabel: "Laptop" }];
+    const view = render(screen([host, home], agents));
+    const { container, getByTestId, findByTestId, queryByTestId, rerender } = view;
+    container.style.cssText = "display:flex;width:1280px;height:800px";
+    const click = (id: string) => fireEvent.click(getByTestId("control-" + id));
+    await findByTestId("control-host-panel");
+    click("import");
+    expect(openHistory).toHaveBeenCalledOnce();
+    click("pin-office-abc");
+    click("pin-home-abc");
+    click("toggle-hosts");
+    const a = await findByTestId("draft-office-abc");
+    const b = await findByTestId("draft-home-abc");
+    fireEvent.change(a, { target: { value: "first" } });
+    fireEvent.change(b, { target: { value: "second" } });
+    const width = (id: string) =>
+      getByTestId("control-pane-" + id + "-abc").getBoundingClientRect().width;
+    await waitFor(() => expect(width("office")).toBeGreaterThan(340));
+    click("overview");
+    await waitFor(() => expect(width("office")).toBe(0));
+    click("overview");
+    await waitFor(() => expect(width("office")).toBeGreaterThan(340));
+    click("resize");
+    await waitFor(() => expect(width("office")).toBeGreaterThan(width("home")));
+    click("expand-office-abc");
+    await waitFor(() => expect(width("home")).toBe(0));
+    click("expand-office-abc");
+    container.style.width = "460px";
+    await findByTestId("control-tabs");
+    click("tab-1");
+    await waitFor(() => expect(width("office")).toBe(0));
+    click("choose");
+    expect(queryByTestId("control-pin-office-abc")).toBeTruthy();
+    click("pin-office-abc");
+    rerender(screen([host, { ...home, connectionStatus: "offline" }], agents));
+    container.style.width = "1280px";
+    await waitFor(() => expect(queryByTestId("control-tabs")).toBeNull());
+    expect(b.getBoundingClientRect().width).toBe(0);
+    rerender(screen([host, home], agents));
+    await waitFor(() => expect(b.getBoundingClientRect().width).toBeGreaterThan(0));
+    expect(getByTestId("draft-office-abc")).toHaveProperty("value", "first");
+    expect(getByTestId("draft-home-abc")).toHaveProperty("value", "second");
+    click("close-office-abc");
+    expect(queryByTestId("draft-office-abc")).toBeNull();
+    expect(getByTestId("draft-home-abc")).toBe(b);
+    click("close-home-abc");
+    expect(queryByTestId("control-split")).toBeNull();
   });
 });

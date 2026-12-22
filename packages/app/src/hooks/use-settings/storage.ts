@@ -1,3 +1,4 @@
+import Constants from "expo-constants";
 import { isSyntaxThemeId, type SyntaxThemeId } from "@getpaseo/highlight/themes";
 import type { ActiveTurnBehavior } from "@getpaseo/protocol/messages";
 import {
@@ -429,6 +430,7 @@ export async function loadAppSettingsFromStorage(deps: SettingsDeps): Promise<Ap
     const { needsWrite: _needsWrite, ...stored } = read.stored;
     return await migrateAppSettings(read.settings, deps.storage, stored, {
       native: usesMobileContentFontMigration,
+      tabletPreview: Constants.expoConfig?.android?.package === "com.moodytiger.agentos.preview",
     });
   } catch (error) {
     console.error("[AppSettings] Failed to load settings:", error);

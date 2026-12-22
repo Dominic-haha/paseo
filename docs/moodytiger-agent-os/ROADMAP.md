@@ -4,13 +4,14 @@ Last updated 2026-12-22. [Product plan and release criteria](./PROJECT_PLAN.md)
 
 ## Current milestone
 
-| Milestone               | Status                      | Evidence or remaining check                                                                                                                                                                        |
-| ----------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M0 Engineering baseline | Reviewed                    | See the integration map and CI baseline below.                                                                                                                                                     |
-| M1 Command Center       | Implemented, locally tested | Open the dashboard in the wide sidebar or the compact sidebar’s More menu. Search across titles, hosts, providers, projects and paths. Select a host and status to narrow the list.                |
-| M2 Android tablet       | In progress                 | The app sidebar, agent list and collapsible host panel share the available width. A component test resizes the content from 1100 to 420 points. Physical rotation and keyboard checks remain open. |
-| M3 Remote workflow      | Pending device QA           | Existing pairing, workspace composer, approvals and recovery need a cross-network run.                                                                                                             |
-| M4–M6                   | Planned                     | Split sessions, task aggregation, desktop integration, installers and release QA.                                                                                                                  |
+| Milestone               | Status                      | Evidence or remaining check                                                                                                                                                         |
+| ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M0 Engineering baseline | Reviewed                    | See the integration map and CI baseline below.                                                                                                                                      |
+| M1 Command Center       | Implemented, locally tested | Open the dashboard in the wide sidebar or the compact sidebar’s More menu. Search across titles, hosts, providers, projects and paths. Select a host and status to narrow the list. |
+| M2 Android tablet       | Emulator verified           | Tested landscape, portrait, independent drafts and keyboard dismissal on an Android 15 ARM64 tablet emulator. Physical tablet acceptance remains open.                              |
+| M3 Remote workflow      | Pending device QA           | The same host timeline serves both clients. Check provider imports, relay, approvals and recovery on separate networks.                                                             |
+| M4 Multi-agent view     | Split view implemented      | Pin up to four existing conversations. Task aggregation remains open.                                                                                                               |
+| M5–M6                   | In progress                 | Local signed ARM64 preview. Desktop packaging and release QA remain open.                                                                                                           |
 
 ## Integration map
 
@@ -24,14 +25,14 @@ Android / Desktop (packages/desktop)
                  packages/protocol defines shared messages and status buckets
 ```
 
-| Surface          | Existing owner and handoff                                                                                                                        | Constraint                                                                                                                                                                  |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pair and connect | `hosts/add-host` → `runtime/host-runtime.ts` → `runtime/directory-sync`                                                                           | A registered host may be offline. A connected host can still fail to sync. Show these separately.                                                                           |
-| Directory        | `stores/session-store.ts` → `hooks/use-aggregated-agents.ts` → `screens/control-center-model.ts`                                                  | The store retains cached sessions. Only connected, ready or revalidating directories contribute to live counts. Search and host selection scope the status totals.          |
-| Lifecycle        | `packages/server/src/server/agent/agent-manager.ts` → `packages/protocol/src/agent-state-bucket.ts` → `utils/sidebar-agent-state.ts`              | Keep sidebar priority. Pending input wins over running. Acknowledging an error can clear the failed badge.                                                                  |
-| Session          | `utils/navigate-to-agent` → workspace navigation → `timeline/viewed-timeline-sync.ts`                                                             | Use the host and agent IDs together. Opening a tab keeps the composer available on compact layouts.                                                                         |
-| Send and approve | `composer/submit.ts` → `composer/actions.ts` → `sendAgentMessage`. The agent stream uses `respondToPermissionAndWait` in `agent-stream/view.tsx`. | Host confirmations and plugin execution remain separate in `hosts/host-confirmation-sheet.tsx` and `plugins/execution-approval/sheet.tsx`.                                  |
-| Shared UI        | `navigation/root-stack.tsx`, `app/control-center.tsx`, `screens/control-center-screen.tsx`                                                        | Reuse the shell header, SearchField, provider icons, localized sidebar status labels and `styles/theme.ts` tokens. Dedicated branding and native split layouts remain open. |
+| Surface          | Existing owner and handoff                                                                                                                        | Constraint                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pair and connect | `hosts/add-host` → `runtime/host-runtime.ts` → `runtime/directory-sync`                                                                           | A registered host may be offline. A connected host can still fail to sync. Show these separately.                                                                          |
+| Directory        | `stores/session-store.ts` → `hooks/use-aggregated-agents.ts` → `screens/control-center-model.ts`                                                  | The store retains cached sessions. Only connected, ready or revalidating directories contribute to live counts. Search and host selection scope the status totals.         |
+| Lifecycle        | `packages/server/src/server/agent/agent-manager.ts` → `packages/protocol/src/agent-state-bucket.ts` → `utils/sidebar-agent-state.ts`              | Keep sidebar priority. Pending input wins over running. Acknowledging an error can clear the failed badge.                                                                 |
+| Session          | `utils/navigate-to-agent` → workspace navigation → `timeline/viewed-timeline-sync.ts`                                                             | Use the host and agent IDs together. Opening a tab keeps the composer available on compact layouts.                                                                        |
+| Send and approve | `composer/submit.ts` → `composer/actions.ts` → `sendAgentMessage`. The agent stream uses `respondToPermissionAndWait` in `agent-stream/view.tsx`. | Host confirmations and plugin execution remain separate in `hosts/host-confirmation-sheet.tsx` and `plugins/execution-approval/sheet.tsx`.                                 |
+| Shared UI        | `navigation/root-stack.tsx`, `app/control-center.tsx`, `screens/control-center-screen.tsx`                                                        | Reuse the shell header, SearchField, provider icons, localized sidebar status labels and `styles/theme.ts` tokens. The wide new workspace header also opens the dashboard. |
 
 See [routing](../expo-router.md), [lifecycle](../agent-lifecycle.md), [timeline sync](../timeline-sync.md) and [permissions](../permissions.md) before extending these paths.
 
@@ -40,6 +41,14 @@ See [routing](../expo-router.md), [lifecycle](../agent-lifecycle.md), [timeline 
 [Run 50955870458](https://github.com/Dominic-haha/paseo/actions/runs/50955870458) reported 149 TypeScript diagnostics. The branch job suppressed installation scripts, including the repository patches. On Node 22, applying `npm run postinstall` after `npm ci --ignore-scripts` and building app dependencies left two errors in the original screen. The optional permission count and untyped width are fixed.
 
 Use the [branch workflow](../../.github/workflows/moodytiger-agent-os.yml) for the exact checks and [Actions](https://github.com/Dominic-haha/paseo/actions/workflows/moodytiger-agent-os.yml?query=branch%3Amoodytiger-agent-os) for the result of each revision. Local checks covered workspace types, lint, directory state, navigation, locale parity and Chromium component interactions. Component tests use fixtures and do not establish daemon or device connectivity.
+
+## Tablet preview
+
+From New workspace, open Agent command center. Choose Import session for an existing provider conversation or Split view beside a managed agent. In split view, add another conversation from the list. The dashboard button returns to the directory without closing the panes. Closing a pane leaves the host agent running.
+
+The desktop and tablet must use the same host and agent. A provider can list recent sessions only if its adapter and local profile expose them. The dashboard refresh reads the shared timeline. Reloading an agent can interrupt a turn, so it is never part of automatic sync.
+
+On a 2560 × 1600 emulator connected to an isolated daemon, the Codex, Claude and OpenCode test adapters received distinct messages after rotation. An independent client read each timeline and sent a second message back to the matching pane. Test adapters do not establish provider account access or external history support.
 
 ## Next acceptance run
 

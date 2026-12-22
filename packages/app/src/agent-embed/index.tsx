@@ -10,6 +10,7 @@ import {
 } from "@/panels/agent-panel";
 import { createPaneFocusContextValue, PaneFocusProvider } from "@/panels/pane-context";
 import { RetainedChatContent } from "@/panels/retained-chat-content";
+import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useSessionStore } from "@/stores/session-store";
 import { useViewedAgent } from "@/timeline/use-viewed-agent";
 import { openWorkspaceExplorerDirectory } from "@/file-explorer/workspace-tree";
@@ -42,7 +43,8 @@ export interface AgentEmbedProps {
 export function AgentEmbed({ serverId, agentId, composer, testID }: AgentEmbedProps) {
   const viewerId = `embed:${useId()}`;
   useViewedAgent({ sourceId: viewerId, serverId, agentId });
-  const isSurfaceActive = useEmbedSurfaceActive();
+  const visible = useRetainedPanelActive();
+  const isSurfaceActive = useEmbedSurfaceActive() && visible;
   const { isFocused, claim } = useEmbedFocus(viewerId);
   const claimProps = useClaimFocusProps(claim);
   const isPaneFocused = composer !== null && isSurfaceActive && isFocused;

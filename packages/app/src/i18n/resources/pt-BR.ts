@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
   controlCenter: {
+    split: "Tela dividida",
+    pin: "Adicionar {{name}} à tela dividida",
+    unpin: "Remover {{name}} da tela dividida",
+    full: "Feche um painel para adicionar outro",
+    choose: "Selecionar agentes",
+    resize: "Ajustar largura das colunas",
+    expand: "Ampliar painel",
+    restore: "Mostrar todos os painéis",
+    missing: "Sessão indisponível",
     title: "Central de controle de agentes",
     allAgents: "Todos os agentes",
     allHosts: "Todos os hosts",

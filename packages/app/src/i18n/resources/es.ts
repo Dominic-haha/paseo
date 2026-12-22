@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const es: TranslationResources = {
   controlCenter: {
+    split: "Vista dividida",
+    pin: "Añadir {{name}} a la vista dividida",
+    unpin: "Quitar {{name}} de la vista dividida",
+    full: "Cierra un panel para añadir otro",
+    choose: "Elegir agentes",
+    resize: "Ajustar ancho de columnas",
+    expand: "Ampliar panel",
+    restore: "Mostrar todos los paneles",
+    missing: "Sesión no disponible",
     title: "Centro de control de agentes",
     allAgents: "Todos los agentes",
     allHosts: "Todos los hosts",

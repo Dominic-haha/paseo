@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   controlCenter: {
+    split: "分割表示",
+    pin: "{{name}}を分割表示に追加",
+    unpin: "{{name}}を分割表示から外す",
+    full: "追加するにはパネルを1つ閉じてください",
+    choose: "エージェントを選択",
+    resize: "列幅を調整",
+    expand: "パネルを拡大",
+    restore: "すべてのパネルを表示",
+    missing: "セッションを利用できません",
     title: "エージェント管理センター",
     allAgents: "すべてのエージェント",
     allHosts: "すべてのホスト",

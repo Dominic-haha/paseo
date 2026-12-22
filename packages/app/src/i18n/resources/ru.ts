@@ -4,6 +4,15 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ru: TranslationResources = {
   controlCenter: {
+    split: "Разделённый экран",
+    pin: "Добавить {{name}} на разделённый экран",
+    unpin: "Убрать {{name}} с разделённого экрана",
+    full: "Закройте панель для добавления другой",
+    choose: "Выбрать агентов",
+    resize: "Изменить ширину столбцов",
+    expand: "Развернуть панель",
+    restore: "Все панели",
+    missing: "Сеанс недоступен",
     title: "Центр управления агентами",
     allAgents: "Все агенты",
     allHosts: "Все хосты",

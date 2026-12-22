@@ -85,3 +85,72 @@ export function buildControlCenter(
 
   return { online, selected, counts, total, rows, empty: emptyState() };
 }
+
+export const MAX_PANES = 4;
+export const MIN_SPLIT_WIDTH = 720;
+
+export interface PinnedAgent {
+  key: string;
+  serverId: string;
+  agentId: string;
+  title: string;
+  host: string;
+}
+
+export interface SplitSelection {
+  panes: PinnedAgent[];
+  active: string;
+}
+export const emptySplit: SplitSelection = { panes: [], active: "" };
+
+export function sessionKey(agent: AggregatedAgent) {
+  return JSON.stringify([agent.serverId, agent.id]);
+}
+
+export function pinAgent(selection: SplitSelection, agent: AggregatedAgent): SplitSelection {
+  const key = sessionKey(agent);
+  if (selection.panes.some((pane) => pane.key === key)) return { ...selection, active: key };
+  if (selection.panes.length >= MAX_PANES) return selection;
+  return {
+    panes: [
+      ...selection.panes,
+      {
+        key,
+        serverId: agent.serverId,
+        agentId: agent.id,
+        title: agent.title?.trim() || "",
+        host: agent.serverLabel,
+      },
+    ],
+    active: key,
+  };
+}
+
+export function closePane(selection: SplitSelection, key: string): SplitSelection {
+  const index = selection.panes.findIndex((pane) => pane.key === key);
+  if (index < 0) return selection;
+  const panes = selection.panes.filter((pane) => pane.key !== key);
+  if (!panes.length) return emptySplit;
+  const active =
+    key === selection.active ? (panes[index] ?? panes[index - 1]).key : selection.active;
+  return { panes, active };
+}
+
+// One flat group of keyed children preserves the native editor and transcript across reflows.
+export function splitRects(width: number, height: number, count: number, ratio: number) {
+  if (count < 2 || width < MIN_SPLIT_WIDTH || (count > 2 && height < 560)) return null;
+  const left = Math.max(340, Math.min(width - 340, Math.round(width * ratio)));
+  const top = Math.floor(height / 2);
+  return Array.from({ length: count }, (_, index) => {
+    const right = count === 3 ? index > 0 : index % 2 === 1;
+    const stacked = count === 4 || (count === 3 && right);
+    const rowHeight = stacked ? top : height;
+    const bottom = stacked && index >= 2;
+    return {
+      left: right ? left : 0,
+      top: bottom ? top : 0,
+      width: right ? width - left : left,
+      height: bottom ? height - top : rowHeight,
+    };
+  });
+}

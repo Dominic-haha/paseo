@@ -1,6 +1,11 @@
-import { useContext } from "react";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { KeyboardTranslationContext, useKeyboardShift } from "./context";
+import { useContext, useMemo, type ReactNode } from "react";
+import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import {
+  KeyboardShiftContext,
+  KeyboardTargetShiftContext,
+  KeyboardTranslationContext,
+  useKeyboardShift,
+} from "./context";
 import { resolveKeyboardLift } from "./policy";
 
 /**
@@ -32,4 +37,25 @@ export function KeyboardLiftReservation() {
     height: resolveKeyboardLift({ shift: shift.value, ...translation }),
   }));
   return <Animated.View style={reservation} />;
+}
+
+// A grid reserves the keyboard once. Individual docks can sit halfway up the screen,
+// so applying the window lift (and remembering that height) in each dock hides its editor.
+export function KeyboardReservedContent({ children }: { children: ReactNode }) {
+  const { bottomInset, isMoving } = useKeyboardShift();
+  const zero = useSharedValue(0);
+  const stationary = useMemo(
+    () => ({ shift: zero, layoutShift: zero, isMoving, bottomInset }),
+    [zero, bottomInset, isMoving],
+  );
+  return (
+    <>
+      <KeyboardShiftContext.Provider value={stationary}>
+        <KeyboardTargetShiftContext.Provider value={0}>
+          {children}
+        </KeyboardTargetShiftContext.Provider>
+      </KeyboardShiftContext.Provider>
+      <KeyboardReservation />
+    </>
+  );
 }
