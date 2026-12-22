@@ -4,7 +4,13 @@ import { useShallow } from "zustand/shallow";
 import { useSessionStore } from "@/stores/session-store";
 import type { AgentDirectoryEntry } from "@/types/agent-directory";
 import type { Agent } from "@/stores/session-store";
-import { getHostRuntimeStore, useHosts, type HostRuntimeSnapshot } from "@/runtime/host-runtime";
+import { DirectoryRefreshSupersededError } from "@/runtime/directory-sync";
+import {
+  getHostRuntimeStore,
+  isHostRuntimeConnected,
+  useHosts,
+  type HostRuntimeSnapshot,
+} from "@/runtime/host-runtime";
 import { useAllDirectoryDemand } from "./use-directory-demand";
 
 export interface AggregatedAgent extends AgentDirectoryEntry {
@@ -65,7 +71,14 @@ export function useAggregatedAgents(options?: {
 
   const refreshAll = useCallback(() => {
     if (!demand) return;
-    for (const serverId of serverIds) void runtime.refreshDirectories(serverId);
+    for (const serverId of serverIds) {
+      if (!isHostRuntimeConnected(runtime.getSnapshot(serverId))) continue;
+      void runtime.refreshDirectories(serverId).catch((error: unknown) => {
+        // HostRuntime publishes the per-host failure. A replacement connection owns its own sync.
+        if (error instanceof DirectoryRefreshSupersededError) return;
+        console.warn("[AgentDirectory] Unable to refresh a connected host");
+      });
+    }
   }, [demand, runtime, serverIds]);
 
   // Keyed by "serverId:agentId" — reuse the previous AggregatedAgent object when

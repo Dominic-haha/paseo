@@ -52,6 +52,16 @@ function screen(hosts: HostDirectory[], agents: AggregatedAgent[]) {
 afterEach(cleanup);
 
 describe("control center screen", () => {
+  it("offers pairing before the first host and distinguishes an empty online directory", () => {
+    const { getByText, queryByTestId, rerender } = render(screen([], []));
+    expect(getByText(i18n.t("controlCenter.noHosts"))).toBeTruthy();
+    expect(getByText(i18n.t("settings.addHost"))).toBeTruthy();
+    expect(queryByTestId("control-filter-all")).toBeNull();
+    rerender(screen([host], []));
+    expect(getByText(i18n.t("controlCenter.noAgents"))).toBeTruthy();
+    expect(getByText(i18n.t("common.connectionStatus.online"))).toBeTruthy();
+  });
+
   it("retains the query and active filter when the host panel folds into the list", async () => {
     const agents = [agent, { ...agent, id: "other", pendingPermissionCount: 1 }];
     const { container, getByTestId, queryByTestId, getByPlaceholderText } = render(
