@@ -11162,6 +11162,29 @@ describe("Codex importable sessions", () => {
     appServer.assertNoErrors();
   });
 
+  test("listImportableSessions includes archived metadata only in the full catalog", async () => {
+    const calls: string[] = [];
+    const fakeClient = {
+      request: async (method: string, params?: { archived?: boolean }) => {
+        if (method !== "thread/list") return {};
+        const id = params?.archived ? "archived" : "recent";
+        calls.push(id);
+        return { data: [{ id, cwd: "/project", preview: id, createdAt: 1000, updatedAt: 2000 }] };
+      },
+      notify: () => {},
+      dispose: async () => {},
+    };
+    const provider = new CodexAppServerAgentClient(createTestLogger(), undefined, {
+      _createCodexClient: () => fakeClient,
+      appServerProcess: createFakeCodexAppServerProcess(createCodexAppServerChildProcess),
+    });
+    const rows = await provider.listImportableSessions({ fullCatalog: true, metadataOnly: true });
+    expect(calls).toEqual(["recent", "archived"]);
+    expect(rows.map((row) => [row.providerHandleId, !!row.nativeArchived])).toEqual([
+      ["recent", false],
+      ["archived", true],
+    ]);
+  });
   test("listImportableSessions uses thread list metadata without hydrating thread history", async () => {
     const allThreads = [
       {

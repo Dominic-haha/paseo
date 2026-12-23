@@ -480,6 +480,7 @@ export function toRecentProviderSessionDescriptorPayload(
     providerId: session.provider,
     providerLabel: options.providerLabel,
     providerHandleId: session.providerHandleId,
+    ...(session.nativeArchived ? { nativeArchived: true } : {}),
     cwd: session.cwd,
     title: session.title,
     firstPromptPreview: session.firstPromptPreview,

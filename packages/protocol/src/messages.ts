@@ -1232,6 +1232,7 @@ export type AgentListItemPayload = z.infer<typeof AgentListItemPayloadSchema>;
 export type AgentStreamEventPayload = z.infer<typeof AgentStreamEventPayloadSchema>;
 
 export const RecentProviderSessionDescriptorPayloadSchema = z.object({
+  nativeArchived: z.boolean().optional(),
   providerId: z.string(),
   providerLabel: z.string(),
   providerHandleId: z.string(),
@@ -1812,6 +1813,7 @@ export const FetchAgentHistoryRequestMessageSchema = z.object({
 
 export const FetchRecentProviderSessionsRequestMessageSchema = z.object({
   type: z.literal("fetch_recent_provider_sessions_request"),
+  catalogOffset: z.number().int().nonnegative().optional(),
   requestId: z.string(),
   cwd: z.string().optional(),
   providers: z.array(z.string()).optional(),
@@ -5525,6 +5527,7 @@ export const FetchRecentProviderSessionsResponseMessageSchema = z.object({
   payload: z.object({
     requestId: z.string(),
     entries: z.array(RecentProviderSessionDescriptorPayloadSchema),
+    nextCatalogOffset: z.number().int().positive().optional(),
     filteredAlreadyImportedCount: z.number().int().nonnegative().optional(),
     providerErrors: z
       .array(

@@ -662,6 +662,8 @@ export interface AgentSlashCommand {
 export interface ListImportableSessionsOptions {
   /** Automatic activity checks need no prompt previews. */
   metadataOnly?: boolean;
+  /** Host-owned full directory traversal. Never set from a client-supplied page size. */
+  fullCatalog?: boolean;
   /** Aborts provider work when the caller stops waiting for a listing. */
   signal?: AbortSignal;
   providerOptions?: ProviderOptions;
@@ -681,6 +683,7 @@ export interface ListImportableSessionsOptions {
 }
 
 export interface ImportableProviderSession {
+  nativeArchived?: boolean;
   providerHandleId: string;
   cwd: string;
   title: string | null;

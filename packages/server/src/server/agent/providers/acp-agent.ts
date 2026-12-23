@@ -1453,7 +1453,8 @@ export class ACPAgentClient implements AgentClient {
 
     const sessions: ImportableProviderSession[] = [];
     const resultLimit = options?.limit ?? Number.POSITIVE_INFINITY;
-    const scanLimit = Math.min(options?.scanLimit ?? 500, 500);
+    const scanLimit = acpScanLimit(options);
+    const seen = new Set<string>();
     const canLoadHistory =
       !options?.metadataOnly && probe.initialize.agentCapabilities.loadSession === true;
     const historyDeadline = this.now() + ACP_IMPORT_HISTORY_BUDGET_MS;
@@ -1482,7 +1483,8 @@ export class ACPAgentClient implements AgentClient {
         if (descriptor) sessions.push(descriptor);
       }
       cursor = page.nextCursor ?? null;
-      if (!cursor) break;
+      if (!cursor || seen.has(cursor)) break;
+      seen.add(cursor);
       if (scanned >= scanLimit || sessions.length >= resultLimit) break;
     }
 
@@ -5170,4 +5172,8 @@ async function terminateChildProcess(
     child.stdout.destroy();
     child.stderr.destroy();
   }
+}
+
+function acpScanLimit(options?: ListImportableSessionsOptions) {
+  return options?.fullCatalog ? Infinity : Math.min(options?.scanLimit ?? 500, 500);
 }

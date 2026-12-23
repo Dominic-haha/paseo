@@ -4,6 +4,12 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ru: TranslationResources = {
   controlCenter: {
+    newChat: "Новый чат с {{provider}}",
+    newChatFailed: "Проверьте подключение к хосту",
+    partial: "Повторяем синхронизацию недостающих чатов",
+    restoreHint: "Чат в архиве на компьютере. Восстановить и продолжить?",
+    showChats: "Показать все чаты ({{count}})",
+    lessChats: "Свернуть",
     workspaceHint:
       "Рабочая область — это каталог на компьютере. Несколько агентов могут работать с одними и теми же файлами.",
     split: "Разделённый экран",

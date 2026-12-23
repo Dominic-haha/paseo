@@ -69,6 +69,11 @@ export function buildControlCenter(
       if (!terms.every((term) => search.includes(term))) continue;
     }
     const bucket = deriveSidebarStateBucket(agent);
+    if (agent.native) {
+      total++;
+      if (!filters.bucket) rows.push({ agent, bucket });
+      continue;
+    }
     counts[bucket]++;
     total++;
     if (!filters.bucket || bucket === filters.bucket) rows.push({ agent, bucket });

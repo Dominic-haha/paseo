@@ -4,6 +4,12 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
   controlCenter: {
+    newChat: "محادثة جديدة مع {{provider}}",
+    newChatFailed: "تحقق من الاتصال بالمضيف",
+    partial: "تجري إعادة مزامنة المحادثات الناقصة",
+    restoreHint: "هذه المحادثة مؤرشفة على الكمبيوتر. هل تريد استعادتها للمتابعة؟",
+    showChats: "عرض كل المحادثات ({{count}})",
+    lessChats: "عرض أقل",
     workspaceHint: "مساحة العمل هي مجلد عمل على جهازك. يمكن لعدة وكلاء العمل على ملفاته.",
     split: "عرض مقسّم",
     pin: "إضافة {{name}} إلى العرض المقسّم",

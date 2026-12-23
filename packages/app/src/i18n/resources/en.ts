@@ -3,6 +3,12 @@ import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
   controlCenter: {
+    newChat: "New {{provider}} chat",
+    newChatFailed: "Could not start a chat. Check the host connection.",
+    partial: "Some chats are missing. Retrying automatically.",
+    restoreHint: "This chat is archived on your computer. Restore it to continue?",
+    showChats: "Show all {{count}} chats",
+    lessChats: "Show fewer chats",
     workspaceHint:
       "A workspace is a working directory on your computer. Multiple agents can work on its files.",
     split: "Split view",

@@ -1,6 +1,10 @@
+import Plus from "lucide-react-native/icons/plus";
+import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
+import { useNewChat } from "@/hooks/use-chat-actions";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
-import { memo, useCallback, useMemo, type ReactElement } from "react";
+import { memo, useState, useCallback, useMemo, type ReactElement } from "react";
 import { FlatList, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useProviderIcon } from "@/components/provider-icons";
@@ -17,33 +21,45 @@ const TaskHeader = memo(function TaskHeader({
   group: TaskGroup;
   filtered: boolean;
 }) {
+  const { t } = useTranslation();
+  const chat = useNewChat(group.serverId, group.provider);
   const icon = useProviderIcon(group.provider, group.serverId);
   const toggle = useSidebarCollapsedSectionsStore((state) => state.toggleWorkspaceGroupCollapsed);
   const onPress = useCallback(() => toggle(group.key), [group.key, toggle]);
   return (
-    <PressHighlight
-      accessibilityRole="button"
-      aria-expanded={!group.collapsed}
-      testID={`task-group-${group.provider}`}
-      disabled={filtered}
-      onPress={onPress}
-      style={styles.heading}
-      highlightStyle={styles.highlight}
-    >
-      <DensityIcon icon={icon} size="md" color="foreground" />
-      <Text style={styles.name} numberOfLines={1}>
-        {group.label}
-      </Text>
-      {group.needsInput ? <View style={styles.pending} /> : null}
-      <Text style={styles.count}>{group.count}</Text>
-      {!filtered ? (
-        <DensityIcon
-          icon={group.collapsed ? ChevronRight : ChevronDown}
-          size="sm"
-          color="foregroundMuted"
-        />
-      ) : null}
-    </PressHighlight>
+    <View style={styles.headerRow}>
+      <PressHighlight
+        accessibilityRole="button"
+        aria-expanded={!group.collapsed}
+        testID={`task-group-${group.provider}`}
+        disabled={filtered}
+        onPress={onPress}
+        style={styles.heading}
+        highlightStyle={styles.highlight}
+      >
+        <DensityIcon icon={icon} size="md" color="foreground" />
+        <Text style={styles.name} numberOfLines={1}>
+          {group.label}
+        </Text>
+        {group.needsInput ? <View style={styles.pending} /> : null}
+        <Text style={styles.count}>{group.count}</Text>
+        {!filtered ? (
+          <DensityIcon
+            icon={group.collapsed ? ChevronRight : ChevronDown}
+            size="sm"
+            color="foregroundMuted"
+          />
+        ) : null}
+      </PressHighlight>
+      <Button
+        variant="ghost"
+        leftIcon={Plus}
+        accessibilityLabel={t("controlCenter.newChat", { provider: group.label })}
+        testID={`new-chat-${group.provider}`}
+        loading={chat.busy}
+        onPress={chat.onPress}
+      />
+    </View>
   );
 });
 
@@ -64,18 +80,18 @@ export function AgentTaskList({
   style: StyleProp<ViewStyle>;
   contentStyle: StyleProp<ViewStyle>;
 }) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const collapsed = useSidebarCollapsedSectionsStore((state) => state.collapsedWorkspaceGroupKeys);
   const items = useMemo(
-    () => groupAgentTasks(rows, collapsed, filtered),
-    [rows, collapsed, filtered],
+    () => groupAgentTasks(rows, collapsed, filtered, expanded),
+    [rows, collapsed, filtered, expanded],
   );
   const renderItem = useCallback(
-    ({ item }: { item: TaskItem }) =>
-      item.kind === "group" ? (
-        <TaskHeader group={item} filtered={filtered} />
-      ) : (
-        renderTask({ item: item.row })
-      ),
+    ({ item }: { item: TaskItem }) => {
+      if (item.kind === "group") return <TaskHeader group={item} filtered={filtered} />;
+      if (item.kind === "task") return renderTask({ item: item.row });
+      return <ShowChats item={item} setExpanded={setExpanded} />;
+    },
     [renderTask, filtered],
   );
   return (
@@ -92,12 +108,40 @@ export function AgentTaskList({
   );
 }
 
+function ShowChats({
+  item,
+  setExpanded,
+}: {
+  item: Extract<TaskItem, { kind: "more" }>;
+  setExpanded: React.Dispatch<React.SetStateAction<ReadonlySet<string>>>;
+}) {
+  const { t } = useTranslation();
+  const toggle = useCallback(
+    () =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (next.has(item.provider)) next.delete(item.provider);
+        else next.add(item.provider);
+        return next;
+      }),
+    [item.provider, setExpanded],
+  );
+  return (
+    <Button variant="ghost" testID={`show-chats-${item.provider}`} onPress={toggle}>
+      {item.expanded
+        ? t("controlCenter.lessChats")
+        : t("controlCenter.showChats", { count: item.count })}
+    </Button>
+  );
+}
 function taskKey(item: TaskItem) {
   return item.key;
 }
 
 const styles = StyleSheet.create((theme) => ({
+  headerRow: { flexDirection: "row", alignItems: "center" },
   heading: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],

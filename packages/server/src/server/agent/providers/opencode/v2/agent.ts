@@ -319,8 +319,12 @@ export class OpenCodeV2AgentClient implements AgentClient {
     try {
       const sessions: SessionInfo[] = [];
       let cursor: string | undefined;
-      const scanLimit = Math.min(options.scanLimit ?? 100, 500);
+      const scanLimit = options.fullCatalog ? Infinity : Math.min(options.scanLimit ?? 100, 500);
+      const seen = new Set<string>();
       do {
+        options.signal?.throwIfAborted();
+        if (cursor && seen.has(cursor)) break;
+        if (cursor) seen.add(cursor);
         const page = await connection.client.session.list({
           ...(cursor ? { cursor } : { directory: options.cwd, search: options.query }),
           limit: Math.min(50, scanLimit - sessions.length),

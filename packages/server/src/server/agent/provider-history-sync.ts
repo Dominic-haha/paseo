@@ -32,9 +32,39 @@ const SETTLE_MS = 4000;
 export class ProviderHistorySync {
   private readonly watches = new Map<string, Watch>();
   private readonly listings = new Map<string, Promise<Map<string, number>>>();
+  private index?: { expires: number; request: ReturnType<HistorySyncOptions["list"]> };
   private timer?: ReturnType<typeof setTimeout>;
   private scanning = false;
   constructor(private readonly options: HistorySyncOptions) {}
+
+  invalidateCatalog() {
+    this.index = undefined;
+  }
+
+  // Coalesce the startup scan, tablet reconnects and all pages of one read.
+  // Only descriptors are held in memory. Never open a writer or create a
+  // workspace just because a session appeared on disk.
+  catalog() {
+    if (this.index && this.index.expires > Date.now()) return this.index.request;
+    const request = this.options.list({
+      limit: Number.MAX_SAFE_INTEGER,
+      metadataOnly: true,
+      fullCatalog: true,
+    });
+    const index = { request, expires: Infinity };
+    this.index = index;
+    void request.then(
+      () => {
+        index.expires = Date.now() + 15000;
+        return index;
+      },
+      () => {
+        index.expires = 0;
+        this.options.onFailure();
+      },
+    );
+    return request;
+  }
 
   watch(ids: readonly string[]): () => void {
     const owned = new Map<string, Watch>();
@@ -91,10 +121,24 @@ export class ProviderHistorySync {
         limit: 50,
         metadataOnly: true,
       })
-      .then(
-        ({ sessions }) =>
-          new Map(sessions.map((s) => [s.providerHandleId, s.lastActivityAt.getTime()])),
-      )
+      .then(async ({ sessions }) => {
+        const activity = new Map(
+          sessions.map((s) => [s.providerHandleId, s.lastActivityAt.getTime()]),
+        );
+        // A newly opened older chat can predate the fast activity window.
+        // Keep the fresh window authoritative for prompt admission.
+        if (this.index) {
+          for (const row of (await this.index.request).sessions) {
+            if (
+              row.provider === provider &&
+              !row.nativeArchived &&
+              !activity.has(row.providerHandleId)
+            )
+              activity.set(row.providerHandleId, row.lastActivityAt.getTime());
+          }
+        }
+        return activity;
+      })
       .finally(() => this.listings.delete(provider));
     this.listings.set(provider, request);
     return request;

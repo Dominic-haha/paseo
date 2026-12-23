@@ -4,6 +4,12 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
   controlCenter: {
+    newChat: "Nova conversa com {{provider}}",
+    newChatFailed: "Verifique a conexão com o servidor",
+    partial: "Tentando sincronizar as conversas restantes",
+    restoreHint: "Esta conversa está arquivada no computador. Restaurar para continuar?",
+    showChats: "Ver todas as {{count}} conversas",
+    lessChats: "Mostrar menos",
     workspaceHint:
       "Um espaço de trabalho é um diretório do seu computador. Vários agentes podem trabalhar nos mesmos arquivos.",
     split: "Tela dividida",

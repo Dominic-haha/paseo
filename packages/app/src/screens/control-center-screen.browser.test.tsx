@@ -195,7 +195,9 @@ it("folds a provider independently and reopens the matching task for a search", 
   const codex = getByTestId("task-group-codex");
   expect(codex.textContent).toContain("Codex");
   expect(getByTestId("task-group-claude").textContent).toContain("Claude Code");
+  expect(getByTestId("new-chat-claude")).toBeTruthy();
   fireEvent.click(codex);
+  expect(getByTestId("new-chat-codex")).toBeTruthy();
   expect(queryByTestId("control-agent-office-abc")).toBeNull();
   expect(getByTestId("control-agent-office-other")).toBeTruthy();
   const field = getByPlaceholderText(i18n.t("controlCenter.search"));
@@ -206,4 +208,20 @@ it("folds a provider independently and reopens the matching task for a search", 
   expect(queryByTestId("control-agent-office-abc")).toBeNull();
   fireEvent.click(getByTestId("task-group-codex"));
   expect(getByTestId("control-agent-office-abc")).toBeTruthy();
+});
+
+it("shows recent chats, expands all and searches beyond the preview", () => {
+  const chats = Array.from({ length: 8 }, (_, index) =>
+    Object.assign({}, agent, { id: "row" + index, title: "Title " + index }),
+  );
+  const { getByTestId, queryByTestId, getByPlaceholderText } = render(screen([host], chats));
+  expect(getByTestId("task-group-codex").textContent).toContain("8");
+  expect(queryByTestId("control-agent-office-row7")).toBeNull();
+  fireEvent.click(getByTestId("show-chats-codex"));
+  expect(getByTestId("control-agent-office-row7")).toBeTruthy();
+  fireEvent.click(getByTestId("show-chats-codex"));
+  fireEvent.change(getByPlaceholderText(i18n.t("controlCenter.search")), {
+    target: { value: "Title 7" },
+  });
+  expect(getByTestId("control-agent-office-row7")).toBeTruthy();
 });

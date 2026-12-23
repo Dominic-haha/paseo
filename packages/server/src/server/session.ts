@@ -9009,6 +9009,7 @@ export class Session {
         payload: {
           requestId: request.requestId,
           entries: result.entries,
+          ...(result.nextCatalogOffset ? { nextCatalogOffset: result.nextCatalogOffset } : {}),
           ...(result.filteredAlreadyImportedCount > 0
             ? { filteredAlreadyImportedCount: result.filteredAlreadyImportedCount }
             : {}),

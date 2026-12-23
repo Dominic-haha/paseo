@@ -1,3 +1,4 @@
+import { useNativeChatSync } from "@/hooks/use-native-chats";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
 import {
@@ -199,18 +200,19 @@ function ManagedDaemonSession({ daemon }: { daemon: HostProfile }) {
 
   return (
     <SessionProvider key={daemon.serverId} serverId={daemon.serverId} client={client}>
-      <LegacyFavoriteProfileMigrationBootstrap serverId={daemon.serverId} client={client} />
+      <ConnectedHostBootstrap serverId={daemon.serverId} client={client} />
     </SessionProvider>
   );
 }
 
-function LegacyFavoriteProfileMigrationBootstrap({
+function ConnectedHostBootstrap({
   serverId,
   client,
 }: {
   serverId: string;
   client: NonNullable<ReturnType<typeof useHostRuntimeClient>>;
 }) {
+  useNativeChatSync(serverId, client);
   const serverInfo = useSessionStore((state) => state.sessions[serverId]?.serverInfo ?? null);
   const isConnected = useHostRuntimeIsConnected(serverId);
 

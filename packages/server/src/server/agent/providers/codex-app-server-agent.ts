@@ -1163,7 +1163,13 @@ const CodexModelListResponseSchema = z.object({
 async function readCodexThreadWindow(
   client: Pick<CodexAppServerClientLike, "request">,
   logger: Logger,
-  window: { limit: number; cwd?: string; modelProviders?: string[] },
+  window: {
+    limit: number;
+    cwd?: string;
+    modelProviders?: string[];
+    archived?: boolean;
+    signal?: AbortSignal;
+  },
 ): Promise<Array<Record<string, unknown>>> {
   // A thread updated while the scan is paging moves under `updated_at` order
   // and can come back on a later page, so identify each one and keep it once.
@@ -1171,9 +1177,10 @@ async function readCodexThreadWindow(
   const threads = new Map<unknown, Record<string, unknown>>();
   let cursor: string | undefined;
   while (threads.size < window.limit) {
+    window.signal?.throwIfAborted();
     const response = toObjectRecord(
       await client.request("thread/list", {
-        limit: window.limit - threads.size,
+        limit: window.limit > 500 ? 100 : window.limit - threads.size,
         // Rank the window by last use. Codex pages by creation time by default,
         // which drops an old conversation that is still being worked in.
         // Older Codex builds ignore the unknown key and keep that order.
@@ -1181,6 +1188,7 @@ async function readCodexThreadWindow(
         // Include persistent exec threads alongside interactive clients. Child
         // threads belong to their parent and must stay out of the picker.
         sourceKinds: ["cli", "vscode", "appServer", "exec"],
+        ...(window.archived ? { archived: true } : {}),
         ...(window.cwd ? { cwd: window.cwd } : {}),
         ...(window.modelProviders ? { modelProviders: window.modelProviders } : {}),
         ...(cursor ? { cursor } : {}),
@@ -9333,7 +9341,9 @@ export class CodexAppServerAgentClient implements AgentClient {
 
     try {
       const limit = options?.limit ?? 20;
-      const scanLimit = Math.min(options?.scanLimit ?? limit, 500);
+      const scanLimit = options?.fullCatalog
+        ? Infinity
+        : Math.min(options?.scanLimit ?? limit, 500);
       // thread/list returns the cheap `cwd` field. Fetch a wider window when
       // filtering since most threads will be from other cwds, then keep the
       // local realpath-aware filter for symlink-equivalent workspace paths.
@@ -9345,11 +9355,24 @@ export class CodexAppServerAgentClient implements AgentClient {
       const modelProviders = customProviderConfig
         ? Object.keys(customProviderConfig.model_providers)
         : undefined;
-      const allThreads = await readCodexThreadWindow(client, this.logger, {
+      const window = {
         limit: listLimit,
         cwd: options?.cwd,
+        signal: options?.signal,
         ...(modelProviders ? { modelProviders } : {}),
-      });
+      };
+      const allThreads = await readCodexThreadWindow(client, this.logger, window);
+      const archived = new Set<Record<string, unknown>>();
+      if (options?.fullCatalog) {
+        const history = await readCodexThreadWindow(client, this.logger, {
+          ...window,
+          archived: true,
+        });
+        for (const thread of history) {
+          archived.add(thread);
+          allThreads.push(thread);
+        }
+      }
       const threads = filterCodexThreadsByCwd(allThreads, options?.cwd);
       return threads.slice(0, limit).map((thread) => {
         const threadId = typeof thread.id === "string" ? thread.id : "";
@@ -9359,6 +9382,7 @@ export class CodexAppServerAgentClient implements AgentClient {
 
         return {
           providerHandleId: threadId,
+          nativeArchived: archived.has(thread) || undefined,
           cwd,
           title,
           firstPromptPreview: preview,

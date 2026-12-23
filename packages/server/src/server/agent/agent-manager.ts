@@ -1618,6 +1618,7 @@ export class AgentManager {
       }
     }
 
+    this.providerHistorySync?.invalidateCatalog();
     this.clients.clear();
     this.sessionStoreProviders.clear();
     for (const [provider, client] of Object.entries(input.clients)) {
@@ -2151,6 +2152,7 @@ export class AgentManager {
               query: options?.query,
               scanLimit: options?.scanLimit,
               ...(options?.metadataOnly ? { metadataOnly: true } : {}),
+              ...(options?.fullCatalog ? { fullCatalog: true } : {}),
               cwd: options?.cwd,
             }),
             IMPORTABLE_SESSION_LIST_TIMEOUT_MS,

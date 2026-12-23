@@ -1,3 +1,4 @@
+import { useResolveChat } from "@/hooks/use-chat-actions";
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Clock from "lucide-react-native/icons/clock";
 import { useImportSession } from "@/hooks/use-import-session";
@@ -50,7 +51,12 @@ import {
 } from "./control-center-model";
 
 function openAgent(agent: AggregatedAgent) {
-  navigateToAgent({ serverId: agent.serverId, agentId: agent.id, asTab: true });
+  navigateToAgent({
+    serverId: agent.serverId,
+    agentId: agent.id,
+    workspaceId: agent.workspaceId,
+    asTab: true,
+  });
 }
 
 interface AgentRow {
@@ -97,21 +103,25 @@ const AgentCard = memo(function AgentCard({
   pinned,
   full,
   onPin,
+  onOpen,
 }: AgentRow & {
   rail: boolean;
   pinned: boolean;
   full: boolean;
+  onOpen: (agent: AggregatedAgent) => void;
   onPin: (agent: AggregatedAgent) => void;
 }) {
   const { t } = useTranslation();
   const time = useActivityTime(agent.lastActivityAt);
-  const open = useCallback(() => openAgent(agent), [agent]);
+  const open = useCallback(() => onOpen(agent), [agent, onOpen]);
   const pin = useCallback(() => onPin(agent), [agent, onPin]);
-  const project = agent.projectPlacement?.projectName || agent.cwd;
+
   const name = agent.title?.trim() || t("schedules.untitledAgent");
   const disabled = full && !pinned;
   const pinLabel = pinned ? name : t("controlCenter.pin", { name });
-  const status = statusText(agent, getStatusBucketLabel(bucket, t));
+  const status = agent.native
+    ? t(agent.native.nativeArchived ? "sidebar.archived.title" : "importSession.history")
+    : statusText(agent, getStatusBucketLabel(bucket, t));
   return (
     <View style={[styles.card, pinned && styles.chosen]}>
       <PressHighlight
@@ -127,13 +137,9 @@ const AgentCard = memo(function AgentCard({
             {name}
           </Text>
 
-          <Text style={styles.muted} numberOfLines={1} ellipsizeMode="middle">
-            {rail ? agent.serverLabel + " · " : ""}
-            {project}
-          </Text>
           {rail ? (
             <Text style={[styles.label, styles[bucket]]} numberOfLines={1}>
-              {status} · {time}
+              {status} · {agent.serverLabel} · {time}
             </Text>
           ) : null}
         </View>
@@ -302,7 +308,11 @@ export function ControlCenterScreen({
   directories,
   isLoading,
   refreshAll,
-}: Pick<AggregatedAgentsResult, "agents" | "directories" | "isLoading" | "refreshAll">) {
+  historyPartial,
+}: Pick<
+  AggregatedAgentsResult,
+  "agents" | "directories" | "isLoading" | "refreshAll" | "historyPartial"
+>) {
   const { t } = useTranslation();
   const compact = useIsCompactFormFactor();
   const addHost = useAddHost();
@@ -351,22 +361,35 @@ export function ControlCenterScreen({
     (key: string) => setSelection((current) => closePane(current, key)),
     [],
   );
-  const pin = useCallback((agent: AggregatedAgent) => {
-    setSelection((current) => pinAgent(current, agent));
-    setOverview(false);
-    setChoosing(false);
-  }, []);
+  const resolve = useResolveChat();
+  const open = useCallback(
+    (agent: AggregatedAgent) => {
+      void resolve(agent, openAgent);
+    },
+    [resolve],
+  );
+  const pin = useCallback(
+    (agent: AggregatedAgent) => {
+      void resolve(agent, (chat) => {
+        setSelection((current) => pinAgent(current, chat));
+        setOverview(false);
+        setChoosing(false);
+      });
+    },
+    [resolve],
+  );
   const renderAgent = useCallback(
     ({ item }: { item: AgentRow }) => (
       <AgentCard
         {...item}
         rail={rail}
         onPin={pin}
+        onOpen={open}
         pinned={selection.panes.some((pane) => pane.key === agentKey(item))}
         full={count === MAX_PANES}
       />
     ),
-    [rail, pin, selection.panes, count],
+    [rail, pin, open, selection.panes, count],
   );
   const side = showToggle && (split ? splitHosts : !collapsed);
   const history = useImportSession({ serverId: selected?.serverId, history: true });
@@ -402,8 +425,8 @@ export function ControlCenterScreen({
     [selected?.serverId],
   );
   const openMatch = useCallback(() => {
-    if (rows.length === 1) (split ? pin : openAgent)(rows[0].agent);
-  }, [rows, split, pin]);
+    if (rows.length === 1) (split ? pin : open)(rows[0].agent);
+  }, [rows, split, pin, open]);
   const clearFilters = useCallback(() => {
     setQuery("");
     setBucket(null);
@@ -478,7 +501,7 @@ export function ControlCenterScreen({
             onPress={toggleHosts}
           />
         ) : null}
-        {canCreate && !split ? (
+        {canCreate && !split && !agents.length ? (
           <Button
             variant="default"
             leftIcon={Plus}
@@ -491,6 +514,7 @@ export function ControlCenterScreen({
       </View>
     ),
     [
+      agents.length,
       split,
       overview,
       toggleOverview,
@@ -533,6 +557,7 @@ export function ControlCenterScreen({
     () => (
       <View style={styles.stack}>
         {!side && (!rail || directories.length > 1) ? hostOptions : null}
+        {historyPartial ? <Text style={styles.muted}>{t("controlCenter.partial")}</Text> : null}
         {rail ? importAction : null}
         {count === MAX_PANES ? <Text style={styles.muted}>{t("controlCenter.full")}</Text> : null}
         {directories.length > 0 ? (
@@ -572,6 +597,7 @@ export function ControlCenterScreen({
       </View>
     ),
     [
+      historyPartial,
       count,
       side,
       rail,

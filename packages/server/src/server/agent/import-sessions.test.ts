@@ -913,6 +913,61 @@ function watchProviderHistory() {
   };
 }
 
+test("automatic history pages a shared catalog without prompts, duplicates or out-of-scope access", async () => {
+  const { watcher, list, sync } = watchProviderHistory();
+  const first = makeImportableSession({
+    sessionId: "a",
+    firstPrompt: "title",
+    lastPrompt: "private",
+    lastActivityAt: "2026-05-01T02:00:00Z",
+  });
+  const second = makeImportableSession({
+    sessionId: "b",
+    title: "other",
+    lastActivityAt: "2026-05-01T01:00:00Z",
+  });
+  list.mockResolvedValue(
+    makeImportableSessionsResult([first, first, { ...second, nativeArchived: true }]),
+  );
+  const narrow = vi.fn(async () => makeImportableSessionsResult([second]));
+  const input = {
+    agentManager: {
+      listAgents: () => [],
+      providerHistorySync: watcher,
+      listImportableSessions: narrow,
+    },
+    agentStorage: { listAll: async () => [] },
+    providerSnapshotManager: { getProviderLabel: () => "Codex" },
+    request: makeRequest({ limit: 1, catalogOffset: 0 }),
+  };
+  await Promise.all([watcher.catalog(), watcher.catalog()]);
+  const a = await listImportableProviderSessions(input);
+  expect(a.nextCatalogOffset).toBe(1);
+  expect(a.entries[0]).toMatchObject({
+    providerHandleId: "a",
+    title: "title",
+    firstPromptPreview: null,
+    lastPromptPreview: null,
+  });
+  const b = await listImportableProviderSessions({
+    ...input,
+    request: makeRequest({ limit: 1, catalogOffset: 1 }),
+  });
+  expect(b.nextCatalogOffset).toBeUndefined();
+  expect(b.entries[0]).toMatchObject({ providerHandleId: "b", nativeArchived: true });
+  expect(list).toHaveBeenCalledTimes(1);
+  expect(list).toHaveBeenCalledWith(
+    expect.objectContaining({ metadataOnly: true, fullCatalog: true }),
+  );
+  const restricted = await listImportableProviderSessions({ ...input, allowsCwd: () => false });
+  expect(restricted.entries).toEqual([]);
+  expect(narrow).toHaveBeenCalledTimes(1);
+  expect(sync).not.toHaveBeenCalled();
+  watcher.invalidateCatalog();
+  await watcher.catalog();
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
 test("automatic history shares provider scans, waits for stable native handles and releases each reader", async () => {
   const { watcher, list, sync, advanceStamp } = watchProviderHistory();
   const first = watcher.watch(["one", "one", "archived"]);

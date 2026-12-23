@@ -1104,7 +1104,7 @@ async function collectOpenCodeImportableSessionsFromSdk(
   const response = await client.experimental.session.list({
     archived: true,
     roots: true,
-    limit: sessionListLimit,
+    ...(options?.fullCatalog ? {} : { limit: sessionListLimit }),
     ...(options?.cwd ? { directory: options.cwd } : {}),
   });
 

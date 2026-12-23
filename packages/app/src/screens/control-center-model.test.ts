@@ -154,13 +154,13 @@ describe("Agent task groups", () => {
       filters,
     );
     const items = groupAgentTasks(data.rows, new Set(), false);
-    expect(items.map((i) => (i.kind === "group" ? i.label : i.row.agent.serverId))).toEqual([
-      "Claude Code",
+    expect(items.map((i) => (i.kind === "task" ? i.row.agent.serverId : i.kind))).toEqual([
+      "group",
       "office",
-      "Codex",
+      "group",
       "office",
       "home",
-      "private-profile",
+      "group",
       "office",
     ]);
     expect(items[0]).toMatchObject({ count: 1, needsInput: true });

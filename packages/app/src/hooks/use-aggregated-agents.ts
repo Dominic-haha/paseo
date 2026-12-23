@@ -1,3 +1,6 @@
+import type { RecentProviderSessionDescriptorPayload } from "@getpaseo/protocol/messages";
+import { useNativeChats } from "./use-native-chats";
+import { nativeKey, nativeTask } from "./native-chat-directory";
 import { useMemo, useCallback, useRef, useSyncExternalStore } from "react";
 import equal from "fast-deep-equal";
 import { useShallow } from "zustand/shallow";
@@ -14,6 +17,7 @@ import {
 import { useAllDirectoryDemand } from "./use-directory-demand";
 
 export interface AggregatedAgent extends AgentDirectoryEntry {
+  native?: RecentProviderSessionDescriptorPayload;
   serverId: string;
   serverLabel: string;
 }
@@ -26,6 +30,7 @@ export interface HostDirectory extends Pick<
 }
 
 export interface AggregatedAgentsResult {
+  historyPartial?: boolean;
   directories: HostDirectory[];
   agents: AggregatedAgent[];
   isLoading: boolean;
@@ -39,12 +44,14 @@ const NO_AGENTS: AggregatedAgent[] = [];
 
 export function useAggregatedAgents(options?: {
   includeArchived?: boolean;
+  includeNative?: boolean;
   demand?: boolean;
 }): AggregatedAgentsResult {
   const daemons = useHosts();
   const runtime = getHostRuntimeStore();
   const includeArchived = options?.includeArchived ?? false;
   const demand = options?.demand ?? true;
+  const native = useNativeChats((state) => (demand && options?.includeNative ? state : null));
   const serverIds = useMemo(() => daemons.map((daemon) => daemon.serverId), [daemons]);
   useAllDirectoryDemand({ serverIds, enabled: demand });
   const runtimeVersion = useSyncExternalStore(
@@ -147,6 +154,7 @@ export function useAggregatedAgents(options?: {
       }
     }
 
+    appendNativeChats(allAgents, native, sessionAgents, serverLabelById);
     // Sort by: running agents first, then by most recent activity
     allAgents.sort((left, right) => {
       const leftRunning = left.turn.phase !== "idle";
@@ -206,10 +214,34 @@ export function useAggregatedAgents(options?: {
       isInitialLoad,
       isRevalidating,
     };
-  }, [daemons, demand, includeArchived, runtime, runtimeVersion, sessionAgents]);
+  }, [daemons, demand, includeArchived, runtime, runtimeVersion, sessionAgents, native]);
 
   return {
     ...result,
     refreshAll,
+    historyPartial: native ? Array.from(native.values()).some((c) => c.partial) : false,
   };
+}
+
+function appendNativeChats(
+  allAgents: AggregatedAgent[],
+  native: ReadonlyMap<string, import("./use-native-chats").Catalog> | null,
+  sessionAgents: Record<string, Map<string, Agent> | undefined>,
+  serverLabelById: ReadonlyMap<string, string>,
+) {
+  for (const [serverId, catalog] of native ?? []) {
+    const label = serverLabelById.get(serverId);
+    if (!label) continue;
+    const linked = new Set<string>();
+    for (const agent of sessionAgents[serverId]?.values() ?? []) {
+      if (agent.persistence) {
+        linked.add(nativeKey(agent.provider, agent.persistence.sessionId));
+        if (agent.persistence.nativeHandle)
+          linked.add(nativeKey(agent.provider, agent.persistence.nativeHandle));
+      }
+    }
+    for (const [id, entry] of catalog.entries) {
+      if (!linked.has(id)) allAgents.push(nativeTask(entry, serverId, label));
+    }
+  }
 }

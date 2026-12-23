@@ -4,6 +4,12 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
   controlCenter: {
+    newChat: "새 {{provider}} 대화",
+    newChatFailed: "호스트 연결을 확인하세요",
+    partial: "일부 대화를 다시 동기화하는 중",
+    restoreHint: "컴퓨터에서 보관된 대화입니다. 복원하고 계속할까요?",
+    showChats: "대화 {{count}}개 모두 보기",
+    lessChats: "간략히 보기",
     workspaceHint:
       "워크스페이스는 컴퓨터의 작업 디렉터리입니다. 여러 에이전트가 같은 파일로 작업할 수 있습니다.",
     split: "분할 화면",

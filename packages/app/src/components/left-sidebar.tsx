@@ -576,6 +576,7 @@ function DesktopSidebarTopChrome({
     setCommandCenterOpen(true);
   }, [setCommandCenterOpen]);
   const handleNewWorkspace = useOpenNewWorkspace(closeSidebar);
+  const workspaceView = useSidebarViewStore((state) => state.taskView === "workspaces");
   const openControlCenter = useCallback(() => {
     closeSidebar();
     router.navigate("/control-center");
@@ -604,13 +605,15 @@ function DesktopSidebarTopChrome({
             icon={builtinSidebarNavIcon("search")}
             shortcutKeys={searchKeys}
           />
-          <TopBarIconButton
-            onPress={handleNewWorkspace}
-            testID="sidebar-global-new-workspace"
-            label={newWorkspaceLabel}
-            icon={builtinSidebarNavIcon("new-workspace")}
-            shortcutKeys={newWorkspaceKeys}
-          />
+          {workspaceView ? (
+            <TopBarIconButton
+              onPress={handleNewWorkspace}
+              testID="sidebar-global-new-workspace"
+              label={newWorkspaceLabel}
+              icon={builtinSidebarNavIcon("new-workspace")}
+              shortcutKeys={newWorkspaceKeys}
+            />
+          ) : null}
         </View>
       </TitlebarDragSurface>
     </View>

@@ -3587,6 +3587,7 @@ export class DaemonClientCore {
     const resolvedRequestId = this.createRequestId(options?.requestId);
     const message = this.codec.parseInbound({
       type: "fetch_recent_provider_sessions_request",
+      ...(options?.catalogOffset !== undefined ? { catalogOffset: options.catalogOffset } : {}),
       requestId: resolvedRequestId,
       ...(options?.cwd ? { cwd: options.cwd } : {}),
       ...(options?.providers ? { providers: options.providers } : {}),

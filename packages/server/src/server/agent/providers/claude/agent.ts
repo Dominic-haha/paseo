@@ -2129,7 +2129,9 @@ export class ClaudeAgentClient implements AgentClient {
     signal.throwIfAborted();
     if (!rootExists) return [];
     const limit = options?.limit ?? 20;
-    const scanLimit = Math.min(options?.scanLimit ?? limit * 3, 500);
+    const scanLimit = options?.fullCatalog
+      ? Number.MAX_SAFE_INTEGER
+      : Math.min(options?.scanLimit ?? limit * 3, 500);
     const candidates = await collectRecentClaudeSessions(sessionsRoot, scanLimit, {
       rootIsProjectDir: Boolean(options?.cwd),
       logger: this.logger,

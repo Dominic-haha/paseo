@@ -2488,6 +2488,7 @@ async function assemblePaseoDaemon({
             });
             await listeners.apply(config.listen);
             wsServer.beginAcceptingConnections();
+            void agentManager.providerHistorySync?.catalog();
             const relaySecurityLogger = logger.child({ module: "relay-security" });
             relayRuntime = createRelayRuntime({
               config: {

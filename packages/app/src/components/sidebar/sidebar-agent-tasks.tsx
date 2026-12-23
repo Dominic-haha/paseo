@@ -1,3 +1,4 @@
+import { useResolveChat } from "@/hooks/use-chat-actions";
 import Clock from "lucide-react-native/icons/clock";
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -65,16 +66,18 @@ const Task = memo(function Task({
   const { t } = useTranslation();
   const time = useActivityTime(agent.lastActivityAt);
   const name = agent.title?.trim() || t("schedules.untitledAgent");
-  const project = agent.projectPlacement?.projectName || agent.cwd;
+  const resolve = useResolveChat();
   const open = useCallback(() => {
-    closeSidebar();
-    navigateToAgent({
-      serverId: agent.serverId,
-      agentId: agent.id,
-      workspaceId: agent.workspaceId,
-      asTab: true,
+    void resolve(agent, (chat) => {
+      closeSidebar();
+      navigateToAgent({
+        serverId: chat.serverId,
+        agentId: chat.id,
+        workspaceId: chat.workspaceId,
+        asTab: true,
+      });
     });
-  }, [agent, closeSidebar]);
+  }, [agent, closeSidebar, resolve]);
   return (
     <PressHighlight
       accessibilityRole="button"
@@ -87,12 +90,13 @@ const Task = memo(function Task({
       <Text style={styles.title} numberOfLines={2}>
         {name}
       </Text>
-      <Text style={styles.hint} numberOfLines={1} ellipsizeMode="middle">
-        {agent.serverLabel} · {project}
-      </Text>
+
       <View style={styles.row}>
         <Text style={[styles.hint, styles[bucket]]} numberOfLines={1}>
-          {getStatusBucketLabel(bucket, t)}
+          {agent.native
+            ? t(agent.native.nativeArchived ? "sidebar.archived.title" : "importSession.history")
+            : getStatusBucketLabel(bucket, t)}{" "}
+          · {agent.serverLabel}
         </Text>
         <Text style={styles.hint} numberOfLines={1}>
           {time}
@@ -115,7 +119,10 @@ export function SidebarAgentTasks({
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const { directories, agents, refreshAll, isLoading } = useAggregatedAgents({ demand: active });
+  const { directories, agents, refreshAll, isLoading, historyPartial } = useAggregatedAgents({
+    demand: active,
+    includeNative: true,
+  });
   const { rows, empty } = useMemo(
     () => buildControlCenter(directories, agents, { query, bucket: null, serverId: null }),
     [directories, agents, query],
@@ -141,7 +148,7 @@ export function SidebarAgentTasks({
     () => (
       <>
         {leading}
-        <TaskViewSwitch />
+        {historyPartial ? <Text style={styles.hint}>{t("controlCenter.partial")}</Text> : null}
         {directories.length > 0 ? (
           <View style={styles.search}>
             <View style={styles.field}>
@@ -166,7 +173,7 @@ export function SidebarAgentTasks({
         ) : null}
       </>
     ),
-    [leading, directories.length, query, t, onHistory],
+    [leading, directories.length, query, t, onHistory, historyPartial],
   );
   const message = useMemo(
     () =>

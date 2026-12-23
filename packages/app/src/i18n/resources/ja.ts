@@ -4,6 +4,12 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   controlCenter: {
+    newChat: "{{provider}} で新しい会話",
+    newChatFailed: "ホストとの接続を確認してください",
+    partial: "一部の会話を再同期しています",
+    restoreHint: "パソコンでアーカイブ済みです。復元して続けますか？",
+    showChats: "全 {{count}} 件を表示",
+    lessChats: "表示を減らす",
     workspaceHint:
       "ワークスペースはパソコン上の作業ディレクトリです。複数のエージェントが同じファイルを扱えます。",
     split: "分割表示",

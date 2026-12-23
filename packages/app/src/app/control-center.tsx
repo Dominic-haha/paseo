@@ -13,6 +13,6 @@ export default function ControlCenterRoute() {
 
 function Directory() {
   const focused = useIsFocused();
-  const directory = useAggregatedAgents({ demand: focused });
+  const directory = useAggregatedAgents({ demand: focused, includeNative: true });
   return <ControlCenterScreen {...directory} />;
 }

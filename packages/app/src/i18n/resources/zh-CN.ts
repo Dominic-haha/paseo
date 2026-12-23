@@ -4,6 +4,12 @@ import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
   controlCenter: {
+    newChat: "新建 {{provider}} 对话",
+    newChatFailed: "暂时无法新建对话，请检查主机连接",
+    partial: "部分会话尚未同步，正在自动重试",
+    restoreHint: "此会话已在电脑上归档。是否恢复并继续对话？",
+    showChats: "展开全部 {{count}} 条",
+    lessChats: "收起历史记录",
     workspaceHint: "工作区对应电脑上的工作目录。多个智能体可以在这里一起处理同一批文件。",
     split: "分屏",
     pin: "将「{{name}}」加入分屏",

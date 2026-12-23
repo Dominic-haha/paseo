@@ -76,7 +76,8 @@ export class ImportSessionsRequestError extends Error {
 
 export interface ListImportableProviderSessionsInput {
   request: FetchRecentProviderSessionsRequestMessage;
-  agentManager: SessionStores & Pick<AgentManager, "listAgents" | "listImportableSessions">;
+  agentManager: SessionStores &
+    Pick<AgentManager, "listAgents" | "listImportableSessions" | "providerHistorySync">;
   agentStorage: Pick<AgentStorage, "listAll">;
   providerSnapshotManager: Pick<ProviderSnapshotManager, "getProviderLabel">;
   /** Optional session-scope predicate applied before sorting and pagination. */
@@ -85,6 +86,7 @@ export interface ListImportableProviderSessionsInput {
 
 export interface ListImportableProviderSessionsResult {
   entries: RecentProviderSessionDescriptorPayload[];
+  nextCatalogOffset?: number;
   filteredAlreadyImportedCount: number;
   providerErrors: Array<{ provider: string; message: string }>;
 }
@@ -135,6 +137,33 @@ export function normalizeImportAgentRequest(
   };
 }
 
+async function loadListing(
+  input: ListImportableProviderSessionsInput,
+  query: string | null,
+  listingLimit: number,
+  providerFilter: Set<string> | undefined,
+) {
+  const { agentManager, request } = input;
+  const catalog =
+    request.catalogOffset !== undefined &&
+    !query &&
+    !request.cwd &&
+    !providerFilter &&
+    !input.allowsCwd
+      ? agentManager.providerHistorySync
+      : undefined;
+  const offset = catalog ? (request.catalogOffset ?? 0) : 0;
+  const listing = catalog
+    ? await catalog.catalog()
+    : await agentManager.listImportableSessions({
+        limit: listingLimit,
+        ...(query ? { query, scanLimit: IMPORT_SESSION_SEARCH_SCAN_LIMIT } : {}),
+        providerFilter,
+        cwd: request.cwd,
+      });
+  return { catalog, offset, listing };
+}
+
 export async function listImportableProviderSessions(
   input: ListImportableProviderSessionsInput,
 ): Promise<ListImportableProviderSessionsResult> {
@@ -151,13 +180,13 @@ export async function listImportableProviderSessions(
   const query = normalizeImportSessionQuery(request.query);
   const listingLimit = query ? IMPORT_SESSION_SEARCH_SCAN_LIMIT : limit + importedSessions.count;
 
-  const listing = await agentManager.listImportableSessions({
-    limit: listingLimit,
-    ...(query ? { query } : {}),
-    ...(query ? { scanLimit: IMPORT_SESSION_SEARCH_SCAN_LIMIT } : {}),
+  const { catalog, offset, listing } = await loadListing(
+    input,
+    query,
+    listingLimit,
     providerFilter,
-    cwd: request.cwd,
-  });
+  );
+  const seen = new Set<string>();
   let filteredAlreadyImportedCount = 0;
   const candidates: ManagedImportableProviderSession[] = [];
   const matchesRequestCwd = request.cwd ? createRealpathAwarePathMatcher(request.cwd) : null;
@@ -185,22 +214,41 @@ export async function listImportableProviderSessions(
       filteredAlreadyImportedCount += 1;
       continue;
     }
+    if (catalog) {
+      const key = toProviderSessionHandleKey(
+        sessionStoreId(agentManager, session.provider),
+        session.providerHandleId,
+      );
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
     candidates.push(session);
   }
 
   const entries = candidates
     .sort((a, b) => b.lastActivityAt.getTime() - a.lastActivityAt.getTime())
-    .slice(0, limit)
+    .slice(offset, offset + limit)
     .map((descriptor) =>
-      toRecentProviderSessionDescriptorPayload(descriptor, {
+      toRecentProviderSessionDescriptorPayload(catalog ? catalogEntry(descriptor) : descriptor, {
         providerLabel: providerSnapshotManager.getProviderLabel(descriptor.provider),
       }),
     );
 
   return {
     entries,
+    ...(catalog && offset + limit < candidates.length ? { nextCatalogOffset: offset + limit } : {}),
     filteredAlreadyImportedCount,
     providerErrors: listing.providerErrors,
+  };
+}
+
+function catalogEntry(row: ManagedImportableProviderSession) {
+  const title = row.title?.trim() || row.firstPromptPreview?.trim();
+  return {
+    ...row,
+    title: title?.slice(0, 220) ?? null,
+    firstPromptPreview: null,
+    lastPromptPreview: null,
   };
 }
 
