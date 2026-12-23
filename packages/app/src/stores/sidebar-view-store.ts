@@ -47,7 +47,11 @@ function toggleFilterEntry(list: readonly string[], key: string): string[] {
   return list.includes(key) ? list.filter((entry) => entry !== key) : [...list, key];
 }
 
+export type SidebarTaskView = "agents" | "workspaces";
+
 interface SidebarViewStoreState {
+  taskView: SidebarTaskView;
+  setTaskView: (view: SidebarTaskView) => void;
   groupMode: SidebarGroupMode;
   workspaceSort: SidebarSort;
   showBackground: boolean;
@@ -79,6 +83,7 @@ interface SidebarViewStoreState {
 }
 
 interface SidebarViewPersistedState {
+  taskView?: SidebarTaskView;
   groupMode: SidebarGroupMode;
   workspaceSort: SidebarSort;
   showBackground: boolean;
@@ -94,6 +99,7 @@ const SidebarLabelFilterSchema = z.object({
 // Not strict: a newer build saves fields this one does not know, and a strict schema would
 // reset the whole arrangement when someone goes back a version.
 const SidebarViewPersistedStateSchema = z.object({
+  taskView: z.enum(["agents", "workspaces"]).optional(),
   workspaceSort: z.enum(SIDEBAR_SORTS).optional(),
   showBackground: z.boolean().optional(),
   groupMode: PersistedSidebarGroupModeSchema.optional(),
@@ -162,6 +168,7 @@ export function migrateSidebarViewState(persistedState: unknown): SidebarViewPer
   }
 
   return {
+    ...(state.taskView ? { taskView: state.taskView } : {}),
     showBackground: state.showBackground ?? false,
     groupMode: readGroupMode(state.groupMode),
     workspaceSort: state.workspaceSort ?? "created",
@@ -201,6 +208,8 @@ export function createSidebarViewStorage(
 export const useSidebarViewStore = create<SidebarViewStoreState>()(
   persist(
     (set) => ({
+      taskView: "agents",
+      setTaskView: (taskView) => set({ taskView }),
       showBackground: false,
       groupMode: "project",
       workspaceSort: "created",
@@ -249,6 +258,7 @@ export const useSidebarViewStore = create<SidebarViewStoreState>()(
         SidebarViewPersistedStateSchema,
       ),
       partialize: (state) => ({
+        ...(state.taskView ? { taskView: state.taskView } : {}),
         showBackground: state.showBackground ?? false,
         groupMode: state.groupMode,
         workspaceSort: state.workspaceSort,

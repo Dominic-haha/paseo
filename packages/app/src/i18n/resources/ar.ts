@@ -4,6 +4,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
   controlCenter: {
+    workspaceHint: "مساحة العمل هي مجلد عمل على جهازك. يمكن لعدة وكلاء العمل على ملفاته.",
     split: "عرض مقسّم",
     pin: "إضافة {{name}} إلى العرض المقسّم",
     unpin: "إزالة {{name}} من العرض المقسّم",

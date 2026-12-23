@@ -4,6 +4,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
   controlCenter: {
+    workspaceHint: "工作区对应电脑上的工作目录。多个智能体可以在这里一起处理同一批文件。",
     split: "分屏",
     pin: "将「{{name}}」加入分屏",
     unpin: "将「{{name}}」移出分屏",

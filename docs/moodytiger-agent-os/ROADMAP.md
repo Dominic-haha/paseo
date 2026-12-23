@@ -44,6 +44,10 @@ Use the [branch workflow](../../.github/workflows/moodytiger-agent-os.yml) for t
 
 ## Tablet preview
 
+The 0.22.6 sidebar opens in **Agents** by default. Expand a provider and tap a conversation to open its original host, workspace and agent. The clock beside search opens Chat history for conversations that have yet to be linked. **Workspaces** restores project navigation and management. The switch remembers the last view and leaves workspace grouping and filters intact.
+
+The command center and split view share the same provider groups and saved folds. Running tasks come first within each group, then recent activity. An amber dot marks a group waiting for input. Search reveals matches in collapsed groups and restores saved folds when cleared. Each row keeps its host and agent ID even if another host uses the same ID.
+
 From New workspace, open Agent command center. Choose Chat history for an existing provider conversation or Split view beside a managed agent. In split view, add another conversation from the list. The dashboard button returns to the directory without closing the panes. Closing a pane leaves the host agent running.
 
 The desktop and tablet must use the same host and agent. A provider can list recent sessions only if its adapter and local profile expose them. The dashboard refresh reads the shared timeline. Reloading an agent can interrupt a turn, so it is never part of automatic sync.

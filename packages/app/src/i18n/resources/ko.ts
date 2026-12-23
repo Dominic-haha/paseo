@@ -4,6 +4,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
   controlCenter: {
+    workspaceHint:
+      "워크스페이스는 컴퓨터의 작업 디렉터리입니다. 여러 에이전트가 같은 파일로 작업할 수 있습니다.",
     split: "분할 화면",
     pin: "분할 화면에 {{name}} 추가",
     unpin: "분할 화면에서 {{name}} 제거",

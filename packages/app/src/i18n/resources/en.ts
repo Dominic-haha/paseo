@@ -3,6 +3,8 @@ import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
   controlCenter: {
+    workspaceHint:
+      "A workspace is a working directory on your computer. Multiple agents can work on its files.",
     split: "Split view",
     pin: "Add {{name}} to split view",
     unpin: "Remove {{name}} from split view",

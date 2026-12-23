@@ -1,4 +1,5 @@
 import { router, usePathname } from "expo-router";
+import { SidebarAgentTasks, TaskViewSwitch } from "@/components/sidebar/sidebar-agent-tasks";
 import { SidebarViewSlot, useIsDefaultSidebarViewShown } from "@/plugins/sidebar-view";
 import { useAddHost } from "@/hosts/add-host";
 import type { LucideIcon } from "lucide-react-native";
@@ -469,27 +470,55 @@ function SidebarWorkspaceBody({
   const { entriesStore, isInitialLoad } = useSidebarListMeta();
 
   const showSkeleton = isInitialLoad && !hasActiveHostFilter;
+  const view = useSidebarViewStore((state) => state.taskView);
+  const selectionMode = useIsSidebarSelectionMode();
+  const history = useImportSession({ history: true });
+  const workspaceLeading = useMemo(
+    () => (
+      <>
+        {leading}
+        {!selectionMode ? <TaskViewSwitch /> : null}
+      </>
+    ),
+    [leading, selectionMode],
+  );
 
+  let content: ReactNode;
+  if (view === "agents" && !selectionMode) {
+    content = (
+      <SidebarAgentTasks
+        active={active}
+        leading={leading}
+        closeSidebar={closeSidebar}
+        onHistory={history.open}
+      />
+    );
+  } else if (showSkeleton) {
+    content = (
+      <>
+        {workspaceLeading}
+        <SidebarToastStage>
+          <SidebarAgentListSkeleton />
+        </SidebarToastStage>
+      </>
+    );
+  } else {
+    content = (
+      <SidebarWorkspaceList
+        leading={workspaceLeading}
+        onAddProject={onAddProject}
+        onImportSession={onImportSession}
+        parentGestureRef={parentGestureRef}
+        onBeforeCreateNavigate={closeSidebar}
+        dragGestureHostActive={active}
+      />
+    );
+  }
   return (
     <SidebarViewSlot dismiss={closeSidebar} aboveReplacement={leading}>
       <SidebarToastRegion active={active}>
-        {showSkeleton ? (
-          <>
-            {leading}
-            <SidebarToastStage>
-              <SidebarAgentListSkeleton />
-            </SidebarToastStage>
-          </>
-        ) : (
-          <SidebarWorkspaceList
-            leading={leading}
-            onAddProject={onAddProject}
-            onImportSession={onImportSession}
-            parentGestureRef={parentGestureRef}
-            onBeforeCreateNavigate={closeSidebar}
-            dragGestureHostActive={active}
-          />
-        )}
+        {history.sheet}
+        {content}
         <SidebarSelectionHostConnector active={active} entriesStore={entriesStore} />
       </SidebarToastRegion>
     </SidebarViewSlot>

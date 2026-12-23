@@ -4,6 +4,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
   controlCenter: {
+    workspaceHint:
+      "Un espace de travail est un dossier de votre ordinateur. Plusieurs agents peuvent travailler sur ses fichiers.",
     split: "Vue partagée",
     pin: "Ajouter {{name}} à la vue partagée",
     unpin: "Retirer {{name}} de la vue partagée",

@@ -15,13 +15,12 @@ import Plus from "lucide-react-native/icons/plus";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, type LayoutChangeEvent, ScrollView, Text, View } from "react-native";
+import { type LayoutChangeEvent, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MenuHeader } from "@/components/headers/menu-header";
-import { useProviderIcon } from "@/components/provider-icons";
+import { AgentTaskList } from "@/components/sidebar/agent-task-list";
 import { Button } from "@/components/ui/button";
 import { TOUCH_TARGET } from "@/components/ui/control-geometry";
-import { DensityIcon } from "@/components/ui/density-icon";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { SearchField } from "@/components/ui/search-field";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -105,7 +104,6 @@ const AgentCard = memo(function AgentCard({
   onPin: (agent: AggregatedAgent) => void;
 }) {
   const { t } = useTranslation();
-  const icon = useProviderIcon(agent.provider, agent.serverId);
   const time = useActivityTime(agent.lastActivityAt);
   const open = useCallback(() => openAgent(agent), [agent]);
   const pin = useCallback(() => onPin(agent), [agent, onPin]);
@@ -124,14 +122,14 @@ const AgentCard = memo(function AgentCard({
         style={[styles.cardBody, rail && styles.condensed]}
         highlightStyle={styles.selected}
       >
-        <DensityIcon icon={icon} size="md" color="foreground" />
         <View style={styles.copy}>
           <Text style={styles.title} numberOfLines={1}>
             {name}
           </Text>
 
           <Text style={styles.muted} numberOfLines={1} ellipsizeMode="middle">
-            {agent.provider} · {project}
+            {rail ? agent.serverLabel + " · " : ""}
+            {project}
           </Text>
           {rail ? (
             <Text style={[styles.label, styles[bucket]]} numberOfLines={1}>
@@ -625,15 +623,14 @@ export function ControlCenterScreen({
       />
       <View style={styles.body}>
         {listVisible ? (
-          <FlatList
+          <AgentTaskList
             style={rail ? styles.rail : styles.list}
-            contentContainerStyle={[styles.content, rail && styles.railContent]}
-            data={rows}
-            ListHeaderComponent={header}
-            keyboardShouldPersistTaps="handled"
-            keyExtractor={agentKey}
-            renderItem={renderAgent}
-            ListEmptyComponent={emptyView}
+            contentStyle={[styles.content, rail && styles.railContent]}
+            rows={rows}
+            filtered={!!query.trim() || bucket !== null}
+            header={header}
+            renderTask={renderAgent}
+            empty={emptyView}
           />
         ) : null}
         {count > 0 ? (

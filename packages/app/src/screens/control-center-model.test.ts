@@ -1,3 +1,4 @@
+import { groupAgentTasks } from "@/components/sidebar/agent-task-model";
 import { describe, expect, it } from "vitest";
 import type { AggregatedAgent, HostDirectory } from "@/hooks/use-aggregated-agents";
 import {
@@ -137,5 +138,48 @@ describe("control center splits", () => {
     expect(splitRects(720, 705, 4, 0.6)?.[3].width).toBeGreaterThanOrEqual(340);
     expect(splitRects(620, 880, 2, 0.5)).toBeNull();
     expect(splitRects(900, 400, 4, 0.5)).toBeNull();
+  });
+});
+
+describe("Agent task groups", () => {
+  it("groups across workspaces and hosts, preserving the order and identity of each conversation", () => {
+    const data = buildControlCenter(
+      [host(), host({ serverId: "home" })],
+      [
+        agent({ id: "a", workspaceId: "mixed" }),
+        agent({ id: "b", provider: "claude", workspaceId: "mixed", pendingPermissionCount: 1 }),
+        agent({ id: "a", serverId: "home", workspaceId: "elsewhere" }),
+        agent({ id: "first", provider: "private-profile" }),
+      ],
+      filters,
+    );
+    const items = groupAgentTasks(data.rows, new Set(), false);
+    expect(items.map((i) => (i.kind === "group" ? i.label : i.row.agent.serverId))).toEqual([
+      "Claude Code",
+      "office",
+      "Codex",
+      "office",
+      "home",
+      "private-profile",
+      "office",
+    ]);
+    expect(items[0]).toMatchObject({ count: 1, needsInput: true });
+    expect(items[2]).toMatchObject({ count: 2, needsInput: false });
+    expect(new Set(items.map((i) => i.key)).size).toEqual(items.length);
+  });
+  it("reveals matches without changing saved folds or including stale results", () => {
+    const rows = buildControlCenter(
+      [host()],
+      [
+        agent({ provider: "claude" }),
+        agent({ serverId: "offline", provider: "claude" }),
+        agent({ provider: "opencode" }),
+      ],
+      { ...filters, query: "Claude Code" },
+    ).rows;
+    const folds = new Set(["agent-provider:claude"]);
+    expect(groupAgentTasks(rows, folds, false)).toHaveLength(1);
+    expect(groupAgentTasks(rows, folds, true)).toHaveLength(2);
+    expect(groupAgentTasks(rows, folds, false)[0]).toMatchObject({ collapsed: true, count: 1 });
   });
 });

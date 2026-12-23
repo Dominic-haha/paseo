@@ -4,6 +4,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
   controlCenter: {
+    workspaceHint:
+      "Um espaço de trabalho é um diretório do seu computador. Vários agentes podem trabalhar nos mesmos arquivos.",
     split: "Tela dividida",
     pin: "Adicionar {{name}} à tela dividida",
     unpin: "Remover {{name}} da tela dividida",

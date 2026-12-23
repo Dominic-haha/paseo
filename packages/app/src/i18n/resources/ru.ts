@@ -4,6 +4,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ru: TranslationResources = {
   controlCenter: {
+    workspaceHint:
+      "Рабочая область — это каталог на компьютере. Несколько агентов могут работать с одними и теми же файлами.",
     split: "Разделённый экран",
     pin: "Добавить {{name}} на разделённый экран",
     unpin: "Убрать {{name}} с разделённого экрана",

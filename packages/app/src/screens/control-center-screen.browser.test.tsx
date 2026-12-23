@@ -186,3 +186,24 @@ describe("split sessions", () => {
     expect(queryByTestId("control-split")).toBeNull();
   });
 });
+
+it("folds a provider independently and reopens the matching task for a search", () => {
+  const other = { ...agent, id: "other", provider: "claude", title: "Prepare report" };
+  const { getByTestId, queryByTestId, getByPlaceholderText } = render(
+    screen([host], [agent, other]),
+  );
+  const codex = getByTestId("task-group-codex");
+  expect(codex.textContent).toContain("Codex");
+  expect(getByTestId("task-group-claude").textContent).toContain("Claude Code");
+  fireEvent.click(codex);
+  expect(queryByTestId("control-agent-office-abc")).toBeNull();
+  expect(getByTestId("control-agent-office-other")).toBeTruthy();
+  const field = getByPlaceholderText(i18n.t("controlCenter.search"));
+  fireEvent.change(field, { target: { value: "Review" } });
+  expect(getByTestId("control-agent-office-abc")).toBeTruthy();
+  expect(queryByTestId("task-group-claude")).toBeNull();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(queryByTestId("control-agent-office-abc")).toBeNull();
+  fireEvent.click(getByTestId("task-group-codex"));
+  expect(getByTestId("control-agent-office-abc")).toBeTruthy();
+});

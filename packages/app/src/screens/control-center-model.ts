@@ -1,3 +1,4 @@
+import { providerTitle } from "@/components/sidebar/agent-task-model";
 import type { AggregatedAgent, HostDirectory } from "@/hooks/use-aggregated-agents";
 import { deriveSidebarStateBucket, type SidebarStateBucket } from "@/utils/sidebar-agent-state";
 
@@ -59,6 +60,7 @@ export function buildControlCenter(
         agent.title,
         agent.serverLabel,
         agent.provider,
+        providerTitle(agent.provider),
         agent.projectPlacement?.projectName,
         agent.cwd,
       ]

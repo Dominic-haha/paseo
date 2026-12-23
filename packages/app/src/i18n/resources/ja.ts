@@ -4,6 +4,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   controlCenter: {
+    workspaceHint:
+      "ワークスペースはパソコン上の作業ディレクトリです。複数のエージェントが同じファイルを扱えます。",
     split: "分割表示",
     pin: "{{name}}を分割表示に追加",
     unpin: "{{name}}を分割表示から外す",

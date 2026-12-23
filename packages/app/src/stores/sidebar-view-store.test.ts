@@ -326,3 +326,16 @@ it("defaults to Created and persists the Last prompt choice across migration", (
 it("retains the manual sorting preference on reload", () => {
   expect(migrateSidebarViewState({ workspaceSort: "manual" }).workspaceSort).toBe("manual");
 });
+
+it("defaults to agent tasks and remembers workspace view without resetting its grouping", () => {
+  const state = useSidebarViewStore.getState();
+  expect(state.taskView).toBe("agents");
+  state.setGroupMode("status");
+  state.setTaskView("workspaces");
+  expect(migrateSidebarViewState(useSidebarViewStore.getState())).toMatchObject({
+    taskView: "workspaces",
+    groupMode: "status",
+  });
+  state.setTaskView("agents");
+  expect(useSidebarViewStore.getState().groupMode).toBe("status");
+});
