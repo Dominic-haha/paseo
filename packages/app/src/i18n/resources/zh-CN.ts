@@ -583,6 +583,12 @@ export const zhCN: TranslationResources = {
     },
   },
   importSession: {
+    history: "历史会话",
+    resume: "继续聊天",
+    pull: "从电脑同步",
+    pullHint:
+      "仅当你在独立客户端又聊过时才需要同步。请先等两边的任务结束。同步会重新加载此会话，可能中断刚开始的任务。",
+    unavailable: "请确认原会话仍可用，等任务和审批结束后再同步。",
     chooseHostTitle: "从主机导入",
     title: "导入会话",
     searchPlaceholder: "搜索会话...",

@@ -591,6 +591,12 @@ export const ru: TranslationResources = {
     },
   },
   importSession: {
+    history: "История чатов",
+    resume: "Продолжить",
+    pull: "Синхронизация",
+    pullHint:
+      "Используйте после общения в другом клиенте. Дождитесь завершения задач с обеих сторон. Перезагрузка может прервать начатую задачу.",
+    unavailable: "Проверьте сеанс и дождитесь завершения задач и согласований.",
     chooseHostTitle: en.importSession.chooseHostTitle,
     title: "Импортировать сессию",
     searchPlaceholder: "Поиск сессий...",

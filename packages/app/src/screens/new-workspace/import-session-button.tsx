@@ -1,4 +1,4 @@
-import Import from "lucide-react-native/icons/import";
+import Clock from "lucide-react-native/icons/clock";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -21,14 +21,14 @@ export function ImportSessionButton({
       <Button
         // Ghost for its muted text that turns foreground on hover; the pill adds the outline.
         variant="ghost"
-        leftIcon={Import}
+        leftIcon={Clock}
         numberOfLines={compact ? 1 : undefined}
         onPress={onPress}
         style={compact ? styles.compactButton : styles.pill}
         textStyle={compact ? styles.compactText : undefined}
         testID="new-workspace-import-session"
       >
-        {t("importSession.title")}
+        {t("importSession.history")}
       </Button>
     </View>
   );

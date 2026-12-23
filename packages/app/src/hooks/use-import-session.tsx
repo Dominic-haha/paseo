@@ -1,12 +1,30 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ImportSessionSheet } from "@/components/import-session-sheet";
 import { useHostChooser } from "@/hosts/host-chooser";
-import { useHostRuntimeClient } from "@/runtime/host-runtime";
+import { useDirectoryDemand } from "@/hooks/use-directory-demand";
+import { useSessionStore } from "@/stores/session-store";
+import { confirmDialog } from "@/utils/confirm-dialog";
+import { useOptionalToast } from "@/contexts/toast-context";
+import {
+  HistoryActionError,
+  pullProviderHistory,
+  type LinkedSession,
+  type HistoryAgent,
+} from "@/components/host-history";
+import { planTimelineResumeFetch } from "@/timeline/timeline-sync-plan";
+import {
+  getHostRuntimeStore,
+  useHostRuntimeClient,
+  useHostRuntimeIsConnected,
+} from "@/runtime/host-runtime";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { useOpenProject } from "@/hooks/use-open-project";
 
+const emptyAgents = new Map<string, HistoryAgent>();
+
 interface UseImportSessionOptions {
+  history?: boolean;
   serverId?: string;
   cwd?: string;
   workspaceId?: string;
@@ -52,6 +70,7 @@ export function useImportSession({
   cwd,
   workspaceId,
   newWorkspace,
+  history = false,
 }: UseImportSessionOptions = {}): UseImportSessionResult {
   const { t } = useTranslation();
   const chooseHost = useHostChooser();
@@ -59,6 +78,51 @@ export function useImportSession({
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const client = useHostRuntimeClient(importServerId ?? "");
   const navigateToImportedAgent = useNavigateToImportedAgent(importServerId);
+
+  const historyHost = history && isSheetOpen ? importServerId : null;
+  useDirectoryDemand(historyHost);
+  const connected = useHostRuntimeIsConnected(historyHost ?? "");
+  const agents = useSessionStore((state) =>
+    historyHost ? state.sessions[historyHost]?.agents : undefined,
+  );
+  const toast = useOptionalToast();
+  const resume = useCallback(
+    async (target: LinkedSession, sync: boolean) => {
+      if (!historyHost || !connected || !client)
+        throw new HistoryActionError(t("workspace.terminal.hostDisconnected"));
+      const agentId = target.agentId;
+      if (sync) {
+        // Compact directory rows can omit persistence. Resolve only the selected
+        // chat and pin its current handle across the confirmation dialog.
+        const sessionId =
+          target.sessionId ?? (await client.fetchAgent(agentId))?.agent.persistence?.sessionId;
+        if (!sessionId) throw new HistoryActionError(t("importSession.unavailable"));
+        const confirmed = await confirmDialog({
+          title: t("importSession.pull"),
+          message: t("importSession.pullHint"),
+          confirmLabel: t("importSession.pull"),
+          cancelLabel: t("common.actions.cancel"),
+        });
+        if (!confirmed) return false;
+        const result = await pullProviderHistory(client, { ...target, sessionId });
+        if (result === "blocked") throw new HistoryActionError(t("importSession.unavailable"));
+        if (result === "diverged")
+          throw new HistoryActionError(t("workspace.tabs.toasts.reloadedAgentHistoryDiverged"));
+        const cursor = useSessionStore
+          .getState()
+          .sessions[historyHost]?.agentTimelineCursor.get(agentId);
+        await getHostRuntimeStore().fetchAgentTimeline(
+          historyHost,
+          agentId,
+          planTimelineResumeFetch(cursor),
+        );
+        toast?.show(t("workspace.tabs.toasts.reloadedAgent"), { variant: "success" });
+      }
+      navigateToAgent({ serverId: historyHost, agentId, asTab: true });
+      return true;
+    },
+    [client, connected, historyHost, t, toast],
+  );
 
   const openForHost = useCallback((chosenServerId: string) => {
     setImportServerId(chosenServerId);
@@ -71,17 +135,23 @@ export function useImportSession({
       return;
     }
     chooseHost({
-      title: t("importSession.chooseHostTitle"),
+      title: history ? t("importSession.history") : t("importSession.chooseHostTitle"),
       onChooseHost: openForHost,
     });
-  }, [chooseHost, openForHost, serverId, t]);
+  }, [chooseHost, openForHost, serverId, t, history]);
 
+  const hostHistory = useMemo(
+    () => (history ? { agents: agents ?? emptyAgents, resume } : undefined),
+    [history, agents, resume],
+  );
   const close = useCallback(() => setIsSheetOpen(false), []);
 
   return {
     open,
     sheet: (
       <ImportSessionSheet
+        key={importServerId}
+        history={hostHistory}
         visible={isSheetOpen}
         client={client}
         serverId={importServerId}

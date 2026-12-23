@@ -44,11 +44,21 @@ Use the [branch workflow](../../.github/workflows/moodytiger-agent-os.yml) for t
 
 ## Tablet preview
 
-From New workspace, open Agent command center. Choose Import session for an existing provider conversation or Split view beside a managed agent. In split view, add another conversation from the list. The dashboard button returns to the directory without closing the panes. Closing a pane leaves the host agent running.
+From New workspace, open Agent command center. Choose Chat history for an existing provider conversation or Split view beside a managed agent. In split view, add another conversation from the list. The dashboard button returns to the directory without closing the panes. Closing a pane leaves the host agent running.
 
 The desktop and tablet must use the same host and agent. A provider can list recent sessions only if its adapter and local profile expose them. The dashboard refresh reads the shared timeline. Reloading an agent can interrupt a turn, so it is never part of automatic sync.
 
 On a 2560 × 1600 emulator connected to an isolated daemon, the Codex, Claude and OpenCode test adapters received distinct messages after rotation. An independent client read each timeline and sent a second message back to the matching pane. Test adapters do not establish provider account access or external history support.
+
+## Cross-device history
+
+Open **Chat history** from New workspace or Agent command center. The chosen host supplies both the live directory and the recent sessions of each enabled provider. Linked chats are searchable by title, provider, project and directory. Opening a linked row goes to the same host and agent, including during an active turn. The sheet keeps the original workspace. A new native conversation is imported on selection. Opening the list alone never resumes or imports a session.
+
+When using Paseo on both devices, keep the same session open for live updates and reconnect catch-up. For changes made separately in a provider's own client, finish the turn there first. Choose **Sync from host** on the linked row. After confirmation the app fetches the latest state, checks the original provider and session, and declines to reload a busy or unavailable agent. This check and the reload are separate requests. Do not start a turn on either device during a pull. The daemon appends compatible new turns and reports divergent history. The app then catches up from the local cursor. A provider without a resumable handle can still share a managed timeline.
+
+Coverage depends on the enabled provider's listing and replay support and the host user's local profile. A provider that returns no sessions might have no local history or lack discovery support. Never copy raw provider files, credentials or prompts into the repository or release.
+
+The 0.22.5 Android 15 emulator run used an isolated daemon and four test adapters. It covered Claude import, messages in both directions with another client, reconnect catch-up, and a manual Codex pull from a compact directory. Repeating a pull on the Codex, OpenCode and Pi fixtures did not duplicate turns. A separate read-only check found native Codex and Claude listings. Real-account continuation and cross-network acceptance remain open.
 
 ## Android preview updates
 

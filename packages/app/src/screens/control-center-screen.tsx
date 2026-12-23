@@ -1,5 +1,5 @@
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
-import Import from "lucide-react-native/icons/import";
+import Clock from "lucide-react-native/icons/clock";
 import { useImportSession } from "@/hooks/use-import-session";
 import { useSessionStore } from "@/stores/session-store";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
@@ -35,7 +35,7 @@ import {
   type AggregatedAgent,
   type HostDirectory,
 } from "@/hooks/use-aggregated-agents";
-import { useCompactTimeAgo } from "@/hooks/use-time-ago";
+import { useActivityTime } from "@/hooks/use-activity-time";
 import { useAddHost } from "@/hosts/add-host";
 import { buildNewWorkspaceRoute, buildSettingsSectionRoute } from "@/utils/host-routes";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
@@ -89,18 +89,6 @@ function panelLayout(
 function statusText(agent: AggregatedAgent, label: string) {
   const pending = agent.pendingPermissionCount ?? 0;
   return pending > 0 ? label + " · " + pending : label;
-}
-
-function useActivityTime(date: Date) {
-  const { t } = useTranslation();
-  const label = useCompactTimeAgo(date);
-  if (label === "now") return t("devices.time.justNow");
-  const match = /^(\d+)([mhd])$/.exec(label);
-  if (!match) return label;
-  const count = Number(match[1]);
-  if (match[2] === "m") return t("devices.time.minutesAgo", { count });
-  if (match[2] === "h") return t("devices.time.hoursAgo", { count });
-  return t("devices.time.daysAgo", { count });
 }
 
 const AgentCard = memo(function AgentCard({
@@ -383,7 +371,7 @@ export function ControlCenterScreen({
     [rail, pin, selection.panes, count],
   );
   const side = showToggle && (split ? splitHosts : !collapsed);
-  const history = useImportSession({ serverId: selected?.serverId });
+  const history = useImportSession({ serverId: selected?.serverId, history: true });
   const toast = useOptionalToast();
   const sync = useCallback(() => {
     refreshAll();
@@ -533,12 +521,12 @@ export function ControlCenterScreen({
       canCreate ? (
         <Button
           variant="outline"
-          leftIcon={Import}
+          leftIcon={Clock}
           onPress={history.open}
           testID="control-import"
           style={styles.importButton}
         >
-          {t("importSession.title")}
+          {t("importSession.history")}
         </Button>
       ) : null,
     [canCreate, history.open, t],

@@ -589,6 +589,12 @@ export const fr: TranslationResources = {
     },
   },
   importSession: {
+    history: "Historique",
+    resume: "Continuer",
+    pull: "Synchroniser",
+    pullHint:
+      "Après un échange dans un autre client, attendez la fin des tâches des deux côtés. Le rechargement peut interrompre une tâche qui vient de démarrer.",
+    unavailable: "Vérifiez la session et attendez la fin des tâches et des validations.",
     chooseHostTitle: "Importer depuis un hôte",
     title: "Importer une session",
     searchPlaceholder: "Rechercher des sessions…",

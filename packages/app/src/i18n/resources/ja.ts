@@ -589,6 +589,12 @@ export const ja: TranslationResources = {
     },
   },
   importSession: {
+    history: "チャット履歴",
+    resume: "会話を続ける",
+    pull: "ホストと同期",
+    pullHint:
+      "別のクライアントで会話した場合に使います。両方の処理が終わるまでお待ちください。再読み込みで開始直後の処理が中断されることがあります。",
+    unavailable: "元のセッションを確認し、処理と承認が完了してから同期してください。",
     chooseHostTitle: en.importSession.chooseHostTitle,
     title: "セッションをインポート",
     searchPlaceholder: "セッションを検索...",

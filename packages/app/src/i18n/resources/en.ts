@@ -582,6 +582,12 @@ export const en = {
     },
   },
   importSession: {
+    history: "Chat history",
+    resume: "Continue chat",
+    pull: "Sync from host",
+    pullHint:
+      "Use this after chatting in a separate client. Wait for both clients to finish. Reloading the session may interrupt a newly started task.",
+    unavailable: "Check the original session and wait for tasks and approvals to finish.",
     title: "Import session",
     chooseHostTitle: "Import from host",
     searchPlaceholder: "Search sessions...",

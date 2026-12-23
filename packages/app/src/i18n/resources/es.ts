@@ -589,6 +589,12 @@ export const es: TranslationResources = {
     },
   },
   importSession: {
+    history: "Historial de chats",
+    resume: "Continuar chat",
+    pull: "Sincronizar",
+    pullHint:
+      "Úsalo tras chatear en otro cliente. Espera a que ambos terminen. Recargar puede interrumpir una tarea recién iniciada.",
+    unavailable: "Comprueba la sesión y espera a que finalicen las tareas y aprobaciones.",
     chooseHostTitle: en.importSession.chooseHostTitle,
     title: "Importar sesión",
     searchPlaceholder: "Buscar sesiones...",

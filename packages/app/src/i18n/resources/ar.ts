@@ -591,6 +591,12 @@ export const ar: TranslationResources = {
     },
   },
   importSession: {
+    history: "سجل المحادثات",
+    resume: "متابعة المحادثة",
+    pull: "مزامنة",
+    pullHint:
+      "استخدم هذا بعد الدردشة في عميل آخر. انتظر انتهاء المهام على الجهازين. قد تؤدي إعادة تحميل الجلسة إلى إيقاف مهمة بدأت للتو.",
+    unavailable: "تحقق من الجلسة الأصلية وانتظر اكتمال المهام والموافقات.",
     chooseHostTitle: en.importSession.chooseHostTitle,
     title: "جلسة الاستيراد",
     searchPlaceholder: "البحث في الجلسات...",

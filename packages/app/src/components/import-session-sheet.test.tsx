@@ -10,6 +10,7 @@ import type {
 } from "@getpaseo/client/internal/daemon-client";
 import type { ProviderSnapshotEntry } from "@getpaseo/protocol/agent-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mergeHostHistory, pullProviderHistory, type HistoryAgent } from "./host-history";
 import { ImportSessionSheet } from "@/components/import-session-sheet";
 
 const { theme } = vi.hoisted(() => ({
@@ -219,6 +220,7 @@ vi.mock("@/projects/host-projects", () => ({
 }));
 
 interface RenderOptions {
+  history?: React.ComponentProps<typeof ImportSessionSheet>["history"];
   visible?: boolean;
   onClose?: () => void;
   onImportedAgent?: (agentId: string) => void;
@@ -264,6 +266,7 @@ function renderSheet(
     <QueryClientProvider client={queryClient}>
       <ImportSessionSheet
         visible={options?.visible ?? true}
+        history={options?.history}
         client={client}
         serverId="server-1"
         cwd={cwd}
@@ -358,6 +361,89 @@ function createSnapshotEntry(
   };
 }
 
+describe("Cross-device chat history", () => {
+  const linked = {
+    id: "local",
+    serverId: "office",
+    title: "Budget",
+    provider: "pi",
+    cwd: "/app",
+    lastActivityAt: new Date("2026-05-01"),
+    persistence: { provider: "pi", sessionId: "native", nativeHandle: "file" },
+  };
+  it("scopes directory entries to one host, suppresses hidden handles and preserves other providers' IDs", () => {
+    const agents: HistoryAgent[] = [
+      linked,
+      { ...linked, id: "other", serverId: "home" },
+      {
+        ...linked,
+        id: "hidden",
+        background: true,
+        persistence: { provider: "pi", sessionId: "private" },
+      },
+      { ...linked, id: "archived", archivedAt: new Date() },
+    ];
+    const input = {
+      serverId: "office",
+      agents,
+      labels: new Map([["pi", "Pi CLI"]]),
+      query: "",
+      external: [
+        createProviderSessionEntry({ providerId: "pi", providerHandleId: "private" }),
+        createProviderSessionEntry({ providerId: "pi", providerHandleId: "native" }),
+        createProviderSessionEntry({ providerId: "opencode", providerHandleId: "native" }),
+      ],
+    };
+    expect(mergeHostHistory(input).map((e) => e.linked?.agentId ?? e.providerId)).toEqual([
+      "local",
+      "opencode",
+    ]);
+    expect(mergeHostHistory({ ...input, query: "cli budget", external: [] })).toHaveLength(1);
+    expect(mergeHostHistory({ ...input, query: "missing", external: [] })).toHaveLength(0);
+  });
+  const target = { agentId: "local", provider: "pi", sessionId: "native" };
+  const agent = {
+    ...createImportedAgentSnapshot("local"),
+    provider: "pi",
+    persistence: linked.persistence,
+  };
+  it("checks fresh host state before reloading any provider", async () => {
+    const refreshAgent = vi.fn();
+    for (const change of [
+      { status: "running" as const },
+      { nextTurnPending: true },
+      {
+        pendingPermissions: [
+          { id: "pending", provider: "pi", name: "File", kind: "tool" as const },
+        ],
+      },
+      { waitingOn: 1 },
+      { archivedAt: "2026-05-01" },
+      { provider: "claude" },
+      { persistence: null },
+      { persistence: { provider: "pi", sessionId: "changed" } },
+      { background: true },
+      { internal: true },
+      { providerUnavailable: true },
+    ]) {
+      const fetchAgent = vi.fn(async () => ({ agent: { ...agent, ...change }, project: null }));
+      expect(await pullProviderHistory({ fetchAgent, refreshAgent }, target)).toBe("blocked");
+    }
+    expect(refreshAgent).not.toHaveBeenCalled();
+  });
+  it("reports mismatched history without creating a second session", async () => {
+    const fetchAgent = vi.fn(async () => ({ agent, project: null }));
+    const refreshAgent = vi.fn(async () => ({
+      agentId: agent.id,
+      status: "agent_refreshed" as const,
+      requestId: "test",
+      historyDiverged: true,
+    }));
+    expect(await pullProviderHistory({ fetchAgent, refreshAgent }, target)).toBe("diverged");
+    expect(refreshAgent).toHaveBeenCalledWith("local");
+  });
+});
+
 describe("ImportSessionSheet", () => {
   afterEach(() => {
     cleanup();
@@ -395,6 +481,88 @@ describe("ImportSessionSheet", () => {
 
     await screen.findByText("Loading recent sessions...");
     expect(fetchRecentProviderSessions).not.toHaveBeenCalled();
+  });
+
+  it("offers a manual pull even when the compact directory omits persistence", async () => {
+    const resume = vi.fn(async () => false);
+    const agent = {
+      id: "compact",
+      serverId: "server-1",
+      title: "Mobile",
+      cwd: "/demo",
+      provider: "pi",
+      lastActivityAt: new Date(),
+      persistence: null,
+    };
+    const client = createRecentSessionsClient(
+      async () => ({ requestId: "sample", entries: [] }),
+      vi.fn(),
+    );
+    renderSheet(client, {
+      cwd: null,
+      snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("pi")] },
+      history: { agents: new Map([[agent.id, agent]]), resume },
+    });
+    fireEvent.click(await screen.findByTestId("history-pull-compact"));
+    await waitFor(() =>
+      expect(resume).toHaveBeenCalledWith(
+        { agentId: "compact", provider: "pi", sessionId: undefined },
+        true,
+      ),
+    );
+  });
+
+  it("opens the same linked chat, reserves reloading for its own action and prevents duplicate imports", async () => {
+    const resume = vi.fn(async () => false);
+    const agent = {
+      id: "linked",
+      title: "Linked chat",
+      serverId: "server-1",
+      provider: "claude",
+      persistence: { provider: "claude", sessionId: "session", nativeHandle: "file" },
+      cwd: "/repo",
+      lastActivityAt: new Date(),
+    };
+    const importAgent = vi.fn();
+    const onClose = vi.fn();
+    const entries = ["file", "session", "another"].map((providerHandleId) =>
+      createProviderSessionEntry({ providerId: "claude", providerHandleId }),
+    );
+    const client = createRecentSessionsClient(
+      async () => ({
+        requestId: "result",
+        entries,
+      }),
+      importAgent,
+    );
+    renderSheet(client, {
+      cwd: null,
+      onClose,
+      snapshot: { supportsSnapshot: true, entries: [createSnapshotEntry("claude")] },
+      history: { agents: new Map([[agent.id, agent]]), resume },
+    });
+    await screen.findByTestId("import-session-session-claude-another");
+    expect(screen.queryByTestId("import-session-session-claude-file")).toBeNull();
+    expect(screen.queryByTestId("import-session-session-claude-session")).toBeNull();
+    fireEvent.click(screen.getByTestId("history-pull-linked"));
+    await waitFor(() =>
+      expect(resume).toHaveBeenCalledWith(
+        { agentId: "linked", provider: "claude", sessionId: "session" },
+        true,
+      ),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    resume.mockResolvedValue(true);
+    await waitFor(() =>
+      expect(screen.getByTestId("history-open-linked").hasAttribute("disabled")).toBe(false),
+    );
+    fireEvent.click(screen.getByTestId("history-open-linked"));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(resume).toHaveBeenLastCalledWith(
+      { agentId: "linked", provider: "claude", sessionId: "session" },
+      false,
+    );
+    expect(importAgent).not.toHaveBeenCalled();
   });
 
   it("shows an empty state when there are no recent provider sessions to import", async () => {

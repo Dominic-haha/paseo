@@ -588,6 +588,12 @@ export const ptBR: TranslationResources = {
     },
   },
   importSession: {
+    history: "Histórico de conversas",
+    resume: "Continuar conversa",
+    pull: "Sincronizar",
+    pullHint:
+      "Use após conversar em outro cliente. Aguarde os dois terminarem. Recarregar pode interromper uma tarefa recém-iniciada.",
+    unavailable: "Verifique a sessão e aguarde a conclusão das tarefas e aprovações.",
     chooseHostTitle: en.importSession.chooseHostTitle,
     title: "Importar sessão",
     searchPlaceholder: "Buscar sessões...",

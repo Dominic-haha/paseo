@@ -584,6 +584,12 @@ export const ko: TranslationResources = {
     },
   },
   importSession: {
+    history: "대화 기록",
+    resume: "이어서 대화",
+    pull: "호스트와 동기화",
+    pullHint:
+      "다른 클라이언트에서 대화한 경우에 사용하세요. 양쪽 작업이 끝날 때까지 기다리세요. 다시 불러오면 방금 시작한 작업이 중단될 수 있습니다.",
+    unavailable: "원래 세션을 확인하고 작업과 승인이 끝날 때까지 기다리세요.",
     chooseHostTitle: "호스트에서 가져오기",
     title: "세션 가져오기",
     searchPlaceholder: "세션 검색...",

@@ -8,10 +8,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type {
-  DaemonClient,
-  FetchRecentProviderSessionEntry,
-} from "@getpaseo/client/internal/daemon-client";
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { AgentProvider } from "@getpaseo/protocol/agent-types";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import Inbox from "lucide-react-native/icons/inbox";
@@ -28,9 +25,16 @@ import { ImportSessionList } from "@/components/import-session-list";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Combobox, ComboboxItem, type ComboboxOption } from "@/components/ui/combobox";
 import { useProviderIcon, useProviderIcons } from "@/components/provider-icons";
-import { useTimeAgo } from "@/hooks/use-time-ago";
+import { useActivityTime } from "@/hooks/use-activity-time";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import {
+  HistoryActionError,
+  type HistoryEntry,
+  type HostHistory,
+  historyKey as getSessionRowKey,
+  mergeHostHistory,
+} from "./host-history";
 import { useHostProjects } from "@/projects/host-projects";
 import { useHostFeature } from "@/runtime/host-features";
 import { useHosts } from "@/runtime/host-runtime";
@@ -71,6 +75,7 @@ type RecentProviderSessionsClient = Pick<
 type ImportedAgent = Awaited<ReturnType<RecentProviderSessionsClient["importAgent"]>>;
 
 interface ImportSessionSheetProps {
+  history?: HostHistory;
   visible: boolean;
   client: RecentProviderSessionsClient | null;
   serverId: string | null;
@@ -116,6 +121,7 @@ function buildSessionsQueriesConfig(args: {
   query: string;
   limit: number;
   hostDisconnectedMessage?: string;
+  fresh?: boolean;
 }) {
   const { queryClient, providersToFetch, visible, client, serverId, cwd, query, limit } = args;
   const { hostDisconnectedMessage } = args;
@@ -144,7 +150,7 @@ function buildSessionsQueriesConfig(args: {
       },
       // Refetch failed listings when the sheet reopens.
       staleTime: (listingQuery) => {
-        if (listingQuery.state.data?.requestError != null) return 0;
+        if (args.fresh || listingQuery.state.data?.requestError != null) return 0;
         if (typeof defaultStaleTime !== "function") return defaultStaleTime ?? 0;
         const cachedQuery = queryClient.getQueryCache().get(listingQuery.queryHash);
         return cachedQuery ? defaultStaleTime(cachedQuery) : 0;
@@ -181,7 +187,7 @@ interface SheetStatusMessagesProps {
   hasNoImportableProviders: boolean;
   isLoadingSessions: boolean;
   hasRows: boolean;
-  importErrored: boolean;
+  importErrored: string | null;
 }
 
 function SheetStatusMessages({
@@ -211,9 +217,7 @@ function SheetStatusMessages({
           <Text style={styles.statusText}>{t("importSession.status.loading")}</Text>
         </View>
       ) : null}
-      {importErrored ? (
-        <Text style={styles.statusText}>{t("importSession.status.failedImport")}</Text>
-      ) : null}
+      {importErrored ? <Text style={styles.statusText}>{importErrored}</Text> : null}
     </>
   );
 }
@@ -321,16 +325,17 @@ function ImportSessionSheetRow({
   onImportSession,
 }: {
   serverId: string | null;
-  entry: FetchRecentProviderSessionEntry;
+  entry: HistoryEntry;
   disabled: boolean;
   importing: boolean;
   /** The row's directory, shown only when rows can come from more than one. */
   folder: string | null;
-  onImportSession: (entry: FetchRecentProviderSessionEntry) => void;
+  onImportSession: (entry: HistoryEntry, sync?: boolean) => void;
 }) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const title = getSessionTitle(entry);
+  const pull = useCallback(() => onImportSession(entry, true), [entry, onImportSession]);
   const promptPreview = getPromptPreview(entry);
   const ProviderIcon = useProviderIcon(entry.providerId, serverId);
   const accessibilityState = useMemo(
@@ -350,52 +355,68 @@ function ImportSessionSheetRow({
   );
 
   return (
-    <Pressable
-      disabled={disabled}
-      onPress={handlePress}
-      accessibilityRole="button"
-      accessibilityState={accessibilityState}
-      style={pressableStyle}
-      testID={`import-session-session-${entry.providerId}-${entry.providerHandleId}`}
-    >
-      <View style={styles.rowIconWrap}>
-        <ProviderIcon size={theme.iconSize.md} color={theme.colors.foregroundMuted} />
-      </View>
-      <View style={styles.rowContent}>
-        <View style={styles.rowHeader}>
-          <Text style={styles.rowTitle} numberOfLines={1}>
-            {title}
-          </Text>
-          {importing ? (
-            <Text style={styles.rowMeta}>{t("importSession.row.importing")}</Text>
-          ) : (
-            <ImportSessionActivityTime date={entry.lastActivityAt} />
-          )}
+    <View style={styles.historyRow}>
+      <Pressable
+        disabled={disabled}
+        onPress={handlePress}
+        accessibilityRole="button"
+        accessibilityState={accessibilityState}
+        style={pressableStyle}
+        testID={
+          entry.linked
+            ? `history-open-${entry.linked.agentId}`
+            : `import-session-session-${entry.providerId}-${entry.providerHandleId}`
+        }
+      >
+        <View style={styles.rowIconWrap}>
+          <ProviderIcon size={theme.iconSize.md} color={theme.colors.foregroundMuted} />
         </View>
-        <Text style={styles.rowPreview} numberOfLines={2}>
-          {promptPreview}
-        </Text>
-        {folder ? (
-          <Text
-            style={styles.rowFolder}
-            numberOfLines={1}
-            testID={`import-session-row-folder-${entry.providerId}-${entry.providerHandleId}`}
-          >
-            {folder}
+        <View style={styles.rowContent}>
+          <View style={styles.rowHeader}>
+            <Text style={styles.rowTitle} numberOfLines={1}>
+              {title}
+            </Text>
+            {importing ? (
+              <Text style={styles.rowMeta}>
+                {entry.linked ? t("controlCenter.syncing") : t("importSession.row.importing")}
+              </Text>
+            ) : (
+              <ImportSessionActivityTime date={entry.lastActivityAt} />
+            )}
+          </View>
+          <Text style={styles.rowPreview} numberOfLines={2}>
+            {entry.linked
+              ? [entry.providerLabel, t("importSession.resume")].join(" · ")
+              : promptPreview}
           </Text>
-        ) : null}
-      </View>
-    </Pressable>
+          {folder ? (
+            <Text
+              style={styles.rowFolder}
+              numberOfLines={1}
+              testID={`import-session-row-folder-${entry.providerId}-${entry.providerHandleId}`}
+            >
+              {folder}
+            </Text>
+          ) : null}
+        </View>
+      </Pressable>
+      {entry.linked ? (
+        <Button
+          testID={`history-pull-${entry.linked.agentId}`}
+          disabled={disabled}
+          onPress={pull}
+          variant="outline"
+        >
+          {t("importSession.pull")}
+        </Button>
+      ) : null}
+    </View>
   );
 }
 
 function ImportSessionActivityTime({ date }: { date: string }) {
-  const label = useTimeAgo(new Date(date));
+  const label = useActivityTime(new Date(date));
   return <Text style={styles.rowMeta}>{label}</Text>;
-}
-
-function getSessionRowKey(entry: FetchRecentProviderSessionEntry): string {
-  return `${entry.providerId}:${entry.providerHandleId}`;
 }
 
 function hasListHeader(
@@ -410,7 +431,7 @@ function hasListHeader(
     input.isSnapshotUnsupported ||
     input.hasNoImportableProviders ||
     (input.isLoadingSessions && !input.hasRows) ||
-    input.importErrored ||
+    Boolean(input.importErrored) ||
     input.hasProviderErrors
   );
 }
@@ -434,16 +455,16 @@ function SessionRows({
   listHeader: ReactNode;
   listFooter: ReactNode;
   serverId: string | null;
-  entries: ReadonlyArray<FetchRecentProviderSessionEntry>;
+  entries: ReadonlyArray<HistoryEntry>;
   disabled: boolean;
   importingSessionKey: string | null;
-  resolveFolder: (entry: FetchRecentProviderSessionEntry) => string | null;
-  onImportSession: (entry: FetchRecentProviderSessionEntry) => void;
+  resolveFolder: (entry: HistoryEntry) => string | null;
+  onImportSession: (entry: HistoryEntry, sync?: boolean) => void;
 }) {
   // Keep short results content-sized; only long lists need a bounded viewport.
   const virtualized = ImportSessionList !== null && entries.length > 8;
   const renderSessionRow = useCallback(
-    (entry: FetchRecentProviderSessionEntry) => (
+    (entry: HistoryEntry) => (
       <ImportSessionSheetRow
         key={getSessionRowKey(entry)}
         serverId={serverId}
@@ -457,9 +478,7 @@ function SessionRows({
     [serverId, disabled, importingSessionKey, resolveFolder, onImportSession],
   );
   const renderItem = useCallback(
-    (item: FetchRecentProviderSessionEntry) => (
-      <View style={styles.listRow}>{renderSessionRow(item)}</View>
-    ),
+    (item: HistoryEntry) => <View style={styles.listRow}>{renderSessionRow(item)}</View>,
     [renderSessionRow],
   );
   const virtualHeader = useMemo(
@@ -507,6 +526,7 @@ function SessionRows({
 }
 
 export function ImportSessionSheet({
+  history,
   visible,
   client,
   serverId,
@@ -539,7 +559,7 @@ export function ImportSessionSheet({
   }, [visible]);
 
   const [page, setPage] = useState({ cwd: scopeCwd, query, limit: PER_PROVIDER_LIMIT });
-  let pageLimit = page.limit;
+  let pageLimit = Math.min(page.limit, 200);
   const pageScopeChanged = page.cwd !== scopeCwd || page.query !== query;
   // Reset before React Query observes the new scope. An effect starts a request
   // at the previous scope's larger limit before resetting it to page one.
@@ -585,20 +605,50 @@ export function ImportSessionSheet({
         cwd: scopeCwd,
         query,
         limit: pageLimit,
+        fresh: Boolean(history),
         hostDisconnectedMessage: t("workspace.terminal.hostDisconnected"),
       }),
-    [queryClient, providersToFetch, visible, client, serverId, scopeCwd, query, pageLimit, t],
+    [
+      history,
+      queryClient,
+      providersToFetch,
+      visible,
+      client,
+      serverId,
+      scopeCwd,
+      query,
+      pageLimit,
+      t,
+    ],
   );
 
   const queries = useQueries({ queries: queriesConfig });
 
-  const aggregatedEntries = useMemo(() => aggregateSessionEntries(queries), [queries]);
+  const aggregatedEntries = useMemo<HistoryEntry[]>(() => {
+    const external = aggregateSessionEntries(queries);
+    if (!history || !serverId) return external;
+    return mergeHostHistory({
+      serverId,
+      agents: history.agents.values(),
+      external,
+      labels: providerLabelById,
+      query,
+    });
+  }, [history, serverId, queries, providerLabelById, query]);
   const totalAlreadyImportedCount = useMemo(
     () => sumFilteredAlreadyImportedCount(queries),
     [queries],
   );
 
-  const filterProviders = useMemo(() => [...(providersToFetch ?? [])].sort(), [providersToFetch]);
+  const filterProviders = useMemo(() => {
+    const providers = new Set(providersToFetch);
+    if (history)
+      for (const agent of history.agents.values()) {
+        if (agent.serverId === serverId && !agent.archivedAt && !agent.background)
+          providers.add(agent.provider);
+      }
+    return [...providers].sort();
+  }, [providersToFetch, history, serverId]);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const filterAnchorRef = useRef<View>(null);
 
@@ -611,11 +661,12 @@ export function ImportSessionSheet({
     }
   }, [visible, filterProviders, selectedProvider]);
 
-  const visibleEntries = useMemo(() => {
+  const matchingEntries = useMemo(() => {
     if (selectedProvider === ALL_FILTER_VALUE) return aggregatedEntries;
     return aggregatedEntries.filter((entry) => entry.providerId === selectedProvider);
   }, [aggregatedEntries, selectedProvider]);
 
+  const visibleEntries = history ? matchingEntries.slice(0, page.limit * 2) : matchingEntries;
   const projectServerIds = useMemo(() => (serverId ? [serverId] : []), [serverId]);
   const hostProjects = useHostProjects(projectServerIds);
   const directoryProjects = useMemo<DirectoryProject[]>(
@@ -630,11 +681,16 @@ export function ImportSessionSheet({
   // A scoped sheet only lists one directory, so naming it on every row is noise.
   const showRowFolders = scopeCwd === null;
   const resolveFolder = useCallback(
-    (entry: FetchRecentProviderSessionEntry) =>
+    (entry: HistoryEntry) =>
       showRowFolders
-        ? formatDirectoryLabel(resolveDirectoryLabel(entry.cwd, directoryProjects))
+        ? [
+            history && !entry.linked ? entry.providerLabel : null,
+            formatDirectoryLabel(resolveDirectoryLabel(entry.cwd, directoryProjects)),
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : null,
-    [showRowFolders, directoryProjects],
+    [showRowFolders, directoryProjects, history],
   );
 
   const filterComboboxOptions = useMemo<ComboboxOption[]>(
@@ -706,10 +762,19 @@ export function ImportSessionSheet({
     [filterOptionIcons],
   );
 
+  const pending = useRef(false);
   const importMutation = useMutation({
-    mutationFn: async (entry: FetchRecentProviderSessionEntry) => {
+    onSettled: () => {
+      pending.current = false;
+    },
+    mutationFn: async ({ entry, sync }: { entry: HistoryEntry; sync: boolean }) => {
       if (!client) {
-        throw new Error(t("workspace.terminal.hostDisconnected"));
+        throw new HistoryActionError(t("workspace.terminal.hostDisconnected"));
+      }
+      if (entry.linked) {
+        if (!history) throw new Error(t("importSession.unavailable"));
+        if (await history.resume(entry.linked, sync)) onClose();
+        return;
       }
       if (!entry.cwd) {
         throw new Error("Session is missing a working directory");
@@ -744,15 +809,25 @@ export function ImportSessionSheet({
 
   const importingSessionKey =
     importMutation.isPending && importMutation.variables
-      ? `${importMutation.variables.providerId}:${importMutation.variables.providerHandleId}`
+      ? getSessionRowKey(importMutation.variables.entry)
       : null;
 
   const handleImportSession = useCallback(
-    (entry: FetchRecentProviderSessionEntry) => {
-      importMutation.mutate(entry);
+    (entry: HistoryEntry, sync = false) => {
+      if (pending.current) return;
+      pending.current = true;
+      importMutation.mutate({ entry, sync });
     },
     [importMutation],
   );
+
+  const importError = useMemo(() => {
+    if (!importMutation.isError) return null;
+    if (importMutation.error instanceof HistoryActionError) return importMutation.error.message;
+    return importMutation.variables.entry.linked
+      ? t("controlCenter.syncError")
+      : t("importSession.status.failedImport");
+  }, [importMutation.error, importMutation.isError, importMutation.variables, t]);
 
   const providerErrorRows = useMemo(
     () => collectProviderErrorRows(providersToFetch, queries, providerLabelById),
@@ -783,7 +858,11 @@ export function ImportSessionSheet({
 
   const handleShowAll = useCallback(() => setIsShowingAllDirectories(true), []);
   const handleLoadMore = useCallback(() => {
-    setPage((current) => ({ ...current, limit: nextPageLimit(current.limit) }));
+    setPage((current) => ({
+      ...current,
+      limit:
+        current.limit >= 200 ? current.limit + PER_PROVIDER_LIMIT : nextPageLimit(current.limit),
+    }));
   }, []);
 
   const hosts = useHosts();
@@ -794,7 +873,7 @@ export function ImportSessionSheet({
 
   const header = useMemo<SheetHeader>(
     () => ({
-      title: t("importSession.title"),
+      title: history ? t("importSession.history") : t("importSession.title"),
       subtitle: (
         <ScopeSubtitle
           hostLabel={hostLabel}
@@ -824,12 +903,22 @@ export function ImportSessionSheet({
         />
       ),
     }),
-    [handleRefresh, handleShowAll, hostLabel, isRefreshing, scopeCwd, supportsSearch, t, visible],
+    [
+      history,
+      handleRefresh,
+      handleShowAll,
+      hostLabel,
+      isRefreshing,
+      scopeCwd,
+      supportsSearch,
+      t,
+      visible,
+    ],
   );
 
   const isSnapshotUnsupported = requiresHostUpgrade;
   const isWaitingForSnapshot = supportsSnapshot && snapshotEntries === undefined;
-  const hasNoImportableProviders = providersToFetch !== null && providersToFetch.length === 0;
+  const hasNoImportableProviders = providersToFetch !== null && filterProviders.length === 0;
   const isQueryingProviders = queries.length > 0;
   const isLoadingSessions =
     isWaitingForSnapshot ||
@@ -850,11 +939,12 @@ export function ImportSessionSheet({
     hasQuery: query.length > 0,
     aggregatedCount: aggregatedEntries.length,
     visibleCount: visibleEntries.length,
-    totalAlreadyImportedCount,
+    totalAlreadyImportedCount: history ? 0 : totalAlreadyImportedCount,
     providerLabelById,
   });
   const showFilter = filterProviders.length > 1;
-  const showLoadMore = hasMoreSessions(queries, pageLimit);
+  const showLoadMore =
+    matchingEntries.length > visibleEntries.length || hasMoreSessions(queries, pageLimit);
   const showListHeader = hasListHeader({
     showFilter,
     isClientReady: Boolean(client),
@@ -862,7 +952,7 @@ export function ImportSessionSheet({
     hasNoImportableProviders,
     isLoadingSessions,
     hasRows: visibleEntries.length > 0,
-    importErrored: importMutation.isError,
+    importErrored: importError,
     hasProviderErrors: providerErrorRows.length > 0,
   });
   const listHeader = useMemo(
@@ -909,7 +999,7 @@ export function ImportSessionSheet({
             hasNoImportableProviders={hasNoImportableProviders}
             isLoadingSessions={isLoadingSessions}
             hasRows={visibleEntries.length > 0}
-            importErrored={importMutation.isError}
+            importErrored={importError}
           />
           {providerErrorRows.length > 0 ? (
             <ProviderErrorBanner rows={providerErrorRows} onRetry={handleRetryProvider} />
@@ -934,7 +1024,7 @@ export function ImportSessionSheet({
       hasNoImportableProviders,
       isLoadingSessions,
       visibleEntries.length,
-      importMutation.isError,
+      importError,
       providerErrorRows,
       handleRetryProvider,
     ],
@@ -1050,7 +1140,10 @@ const styles = StyleSheet.create((theme) => ({
     paddingTop: theme.spacing[2],
     alignItems: "center",
   },
+  historyRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
   row: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "flex-start",
     gap: theme.spacing[2],
