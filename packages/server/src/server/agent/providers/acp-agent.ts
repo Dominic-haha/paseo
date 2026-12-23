@@ -1454,7 +1454,8 @@ export class ACPAgentClient implements AgentClient {
     const sessions: ImportableProviderSession[] = [];
     const resultLimit = options?.limit ?? Number.POSITIVE_INFINITY;
     const scanLimit = Math.min(options?.scanLimit ?? 500, 500);
-    const canLoadHistory = probe.initialize.agentCapabilities.loadSession === true;
+    const canLoadHistory =
+      !options?.metadataOnly && probe.initialize.agentCapabilities.loadSession === true;
     const historyDeadline = this.now() + ACP_IMPORT_HISTORY_BUDGET_MS;
     let scanned = 0;
     let cursor: string | null | undefined;

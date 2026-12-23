@@ -15,6 +15,7 @@ export interface RuntimeCleanupCandidate {
 }
 interface Options {
   enabled: boolean;
+  releaseWriter?: (runtime: RuntimeCleanupCandidate) => boolean;
   runtimes(): readonly RuntimeCleanupCandidate[];
   isProtected?(agentId: string): boolean;
   logger: Pick<Logger, "debug" | "info" | "warn">;
@@ -89,7 +90,21 @@ export function createIdleRuntimeCleanup(options: Options) {
     }
     return { veto: false, failure };
   }
-  async function collect(): Promise<CollectionResult> {
+  function sameEligibleFamily(runtime: RuntimeCleanupCandidate, family: RuntimeCleanupCandidate[]) {
+    const currentFamily = familyOf(runtime, options.runtimes());
+    return (
+      currentFamily.length === family.length &&
+      currentFamily.every((current) =>
+        family.some((captured) => captured.identity === current.identity),
+      ) &&
+      baselineAllows(family)
+    );
+  }
+  function idlePeriod(runtime: RuntimeCleanupCandidate, writersOnly: boolean) {
+    if (options.releaseWriter?.(runtime)) return 2000;
+    return writersOnly ? null : IDLE_PERIOD_MS;
+  }
+  async function collect(writersOnly: boolean): Promise<CollectionResult> {
     const result: CollectionResult = { collected: [], failures: [] };
     const sweepGeneration = generation;
     const isCurrent = () => enabled && !stopped && generation === sweepGeneration;
@@ -99,7 +114,8 @@ export function createIdleRuntimeCleanup(options: Options) {
     const blocks = new Map<object, ProbeBlock>();
     for (const runtime of runtimes) {
       if (!isCurrent()) break;
-      if (!runtime.sessionId) continue;
+      const threshold = idlePeriod(runtime, writersOnly);
+      if (!runtime.sessionId || threshold === null) continue;
       const family = familyOf(runtime, runtimes);
       try {
         const { veto, failure } = baselineAllows(family)
@@ -125,18 +141,8 @@ export function createIdleRuntimeCleanup(options: Options) {
           runtime.lastActivityAt,
           protectedAt.get(runtime.identity)?.at ?? 0,
         );
-        if (timestamp - idleSince < IDLE_PERIOD_MS) continue;
-        const revalidate = () => {
-          const currentFamily = familyOf(runtime, options.runtimes());
-          return (
-            isCurrent() &&
-            currentFamily.length === family.length &&
-            currentFamily.every((current) =>
-              family.some((captured) => captured.identity === current.identity),
-            ) &&
-            baselineAllows(family)
-          );
-        };
+        if (timestamp - idleSince < threshold) continue;
+        const revalidate = () => isCurrent() && sameEligibleFamily(runtime, family);
         if (await runtime.closeIfEligible(revalidate)) {
           const entry = {
             agentId: runtime.agentId,
@@ -159,9 +165,9 @@ export function createIdleRuntimeCleanup(options: Options) {
     }
     return result;
   }
-  function sweep(): Promise<CollectionResult> {
+  function sweep(writersOnly = false): Promise<CollectionResult> {
     if (collection) return collection;
-    collection = collect().finally(() => {
+    collection = collect(writersOnly).finally(() => {
       collection = null;
     });
     return collection;
@@ -173,9 +179,14 @@ export function createIdleRuntimeCleanup(options: Options) {
       timer.unref();
       return () => clearInterval(timer);
     });
+  // Keep ordinary provider probes on their existing one-minute cadence.
+  const interval = options.releaseWriter ? 2000 : 60_000;
+  let ticks = 0;
   const cancel = schedule(() => {
-    void sweep().catch((error) => options.logger.warn({ err: error }, "Idle runtime sweep failed"));
-  }, 60_000);
+    void sweep(++ticks % (60_000 / interval) !== 0).catch((error) =>
+      options.logger.warn({ err: error }, "Idle runtime sweep failed"),
+    );
+  }, interval);
   return {
     sweep,
     setEnabled(value: boolean) {

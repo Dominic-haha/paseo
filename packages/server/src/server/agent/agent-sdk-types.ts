@@ -660,6 +660,8 @@ export interface AgentSlashCommand {
 }
 
 export interface ListImportableSessionsOptions {
+  /** Automatic activity checks need no prompt previews. */
+  metadataOnly?: boolean;
   /** Aborts provider work when the caller stops waiting for a listing. */
   signal?: AbortSignal;
   providerOptions?: ProviderOptions;

@@ -1178,6 +1178,9 @@ async function readCodexThreadWindow(
         // which drops an old conversation that is still being worked in.
         // Older Codex builds ignore the unknown key and keep that order.
         sortKey: "updated_at",
+        // Include persistent exec threads alongside interactive clients. Child
+        // threads belong to their parent and must stay out of the picker.
+        sourceKinds: ["cli", "vscode", "appServer", "exec"],
         ...(window.cwd ? { cwd: window.cwd } : {}),
         ...(window.modelProviders ? { modelProviders: window.modelProviders } : {}),
         ...(cursor ? { cursor } : {}),

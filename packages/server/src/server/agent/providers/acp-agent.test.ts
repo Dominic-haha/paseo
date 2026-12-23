@@ -3149,6 +3149,12 @@ describe("ACPAgentClient listImportableSessions", () => {
       defaultCommand: ["grok"],
       defaultModes: [],
     });
+    const metadata = await client.listImportableSessions({ metadataOnly: true });
+    expect(metadata[0]).toMatchObject({
+      providerHandleId: "s1",
+      firstPromptPreview: null,
+      lastPromptPreview: null,
+    });
     const sessions = await client.listImportableSessions();
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toMatchObject({ firstPromptPreview: "First", lastPromptPreview: "Last" });

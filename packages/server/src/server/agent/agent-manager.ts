@@ -1,3 +1,4 @@
+import { ProviderHistorySync, type HistoryTarget } from "./provider-history-sync.js";
 import { setImmediate } from "node:timers/promises";
 import type {
   AttachedAgentTool,
@@ -368,6 +369,7 @@ async function assertUsableWorkingDirectory(cwd: string): Promise<void> {
 }
 
 interface ResumeAgentOptions {
+  readOnlyHistory?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
   lastUserMessageAt?: Date | null;
@@ -395,6 +397,18 @@ interface StopAgentBackgroundWorkOptions {
   itemId: string;
   stopToken: string;
   canManageAutomation?: boolean;
+}
+
+function matchesHistoryTarget(record: StoredAgentRecord, target: HistoryTarget) {
+  return (
+    !record.archivedAt &&
+    !record.internal &&
+    !record.background &&
+    record.provider === target.provider &&
+    record.persistence?.sessionId === target.sessionId &&
+    record.persistence.nativeHandle === target.nativeHandle &&
+    Date.parse(record.updatedAt) === target.updatedAt
+  );
 }
 
 async function resolveResumePurpose(
@@ -665,6 +679,7 @@ interface CreateAgentRegistrationOptions {
 }
 
 export interface AgentManagerOptions {
+  autoSyncHistory?: boolean;
   pluginLifecycle?: PluginLifecycle;
   /** An internal workspace makes every agent created inside it internal. */
   clients?: ProviderClientMap;
@@ -1401,6 +1416,7 @@ const PROVIDER_AVAILABILITY_TTL_MS = 60_000;
 const PROVIDER_AVAILABILITY_ERROR_TTL_MS = 10_000;
 
 export class AgentManager {
+  readonly providerHistorySync?: ProviderHistorySync;
   private readonly pluginLifecycle: PluginLifecycle | undefined;
   private readonly retiredInternalAgents = new Map<
     string,
@@ -1515,6 +1531,7 @@ export class AgentManager {
     this.providerSubagents = new ProviderSubagentStore(this.timeline);
     this.idFactory = options.idFactory ?? (() => randomUUID());
     this.registry = options?.registry;
+    this.providerHistorySync = options.autoSyncHistory ? this.createHistorySync() : undefined;
     this.onAgentAttention = options?.onAgentAttention;
     this.onWorkspaceStateMayHaveChanged = options?.onWorkspaceStateMayHaveChanged;
     this.mcpBaseUrl = options?.mcpBaseUrl ?? null;
@@ -1682,6 +1699,7 @@ export class AgentManager {
   }
 
   prepareForShutdown(): void {
+    this.providerHistorySync?.stop();
     this.acceptingAgentRegistrations = false;
   }
 
@@ -2132,6 +2150,7 @@ export class AgentManager {
               limit: options?.limit,
               query: options?.query,
               scanLimit: options?.scanLimit,
+              ...(options?.metadataOnly ? { metadataOnly: true } : {}),
               cwd: options?.cwd,
             }),
             IMPORTABLE_SESSION_LIST_TIMEOUT_MS,
@@ -2836,7 +2855,9 @@ export class AgentManager {
     // agent whose working directory may be gone.
     const record = this.registry ? await this.registry.get(resolvedAgentId) : null;
     const requestedPurpose = resumeOptions?.purpose;
-    const purpose = await resolveResumePurpose(record, requestedPurpose, mergedConfig.cwd);
+    const purpose = options?.readOnlyHistory
+      ? "history"
+      : await resolveResumePurpose(record, requestedPurpose, mergedConfig.cwd);
     const currentResumeOptions = { purpose } satisfies AgentResumeSessionOptions;
 
     const launchEnv = record?.launchEnv;
@@ -3804,39 +3825,150 @@ export class AgentManager {
   reconcileProviderHistory(agentId: string): Promise<ProviderHistoryReconcile> {
     return this.runLifecycleMutation(agentId, async () => {
       const agent = this.requireSessionAgent(agentId);
-      const history = await this.readProviderHistory(agent.session.streamHistory());
-      const result = await this.timeline.reconcileProviderHistory({ agentId }, history.entries, {
-        publish: (commits) => {
-          for (const commit of commits) {
-            this.publishTimelineEvent(agentId, historyEvent(agent.provider, commit), commit);
-          }
-        },
+      return this.applyHistory(
+        agent,
+        await this.readProviderHistory(agent.session.streamHistory()),
+      );
+    });
+  }
+
+  private createHistorySync() {
+    if (this.registry) {
+      return new ProviderHistorySync({
+        storage: this.registry,
+        list: (opts) => this.listImportableSessions(opts),
+        sync: (target, current) => this.syncIdleHistory(target, current),
+        onFailure: (provider) => this.logger.warn({ provider }, "Provider history check failed"),
       });
-      this.logger.info({ agentId, result: result.kind }, "agent.provider_history.reconciled");
-      if (result.kind === "diverged" || result.kind === "rewind_open") {
-        if (result.kind === "diverged") {
-          this.logger.warn({ agentId, reason: result.reason }, "agent.provider_history.diverged");
+    }
+  }
+
+  canReleaseWriter(agentId: string): boolean {
+    const agent = this.agents.get(agentId);
+    return (
+      !!agent &&
+      this.getSessionStoreProviders("codex").includes(agent.provider) &&
+      agent.lifecycle === "idle" &&
+      !agent.background &&
+      !agent.internal &&
+      !this.collectingRuntimes.has(agentId) &&
+      !this.capturePreClosureActiveState(agentId).wasActive &&
+      this.isPluginSessionIdle(agentId)
+    );
+  }
+
+  private canSyncIdleHistory(target: HistoryTarget): boolean {
+    const live = this.agents.get(target.agentId);
+    if (
+      this.capturePreClosureActiveState(target.agentId).wasActive ||
+      this.hasActiveProviderSwitch(target.agentId)
+    )
+      return false;
+    if (!live) return true;
+    return (
+      live.lifecycle === "idle" &&
+      !live.background &&
+      !live.activeTurnId &&
+      live.provider === target.provider &&
+      live.persistence?.sessionId === target.sessionId &&
+      this.runtimeHasNoPendingWork(live) &&
+      this.isPluginSessionIdle(live.id)
+    );
+  }
+
+  private async syncIdleHistory(target: HistoryTarget, current: () => boolean): Promise<boolean> {
+    const { agentId } = target;
+    if (
+      !this.acceptingAgentRegistrations ||
+      this.collectingRuntimes.has(agentId) ||
+      !this.canSyncIdleHistory(target)
+    )
+      return false;
+    // Use the idle collector's prompt barrier. A prompt arriving during the
+    // swap waits for the same lifecycle lane, then addresses the new runtime.
+    this.collectingRuntimes.add(agentId);
+    try {
+      return await this.trackAgentRegistrationOperation(
+        this.runLifecycleMutation(agentId, async () => {
+          const record = await this.requireRegistry().get(agentId);
+          if (!record?.persistence || !matchesHistoryTarget(record, target)) return false;
+          const head = await this.timeline.describe({ agentId });
+          if (!head || head.rewind || head.providerSwitch) return false;
+          const existing = this.agents.get(agentId);
+          if (existing && !(await this.canStopPluginSession(agentId, existing.session)))
+            return false;
+          if (!current() || !this.acceptingAgentRegistrations || !this.canSyncIdleHistory(target))
+            return false;
+          // No cancellation path. The final idle check and reload admission are synchronous.
+          if (existing) await this.reloadSession(agentId, undefined, { rehydrateFromDisk: true });
+          else
+            await this.resumeAgentFromPersistenceInternal(
+              toPersistenceHandle(record.persistence),
+              toResumeConfigFromStored(record),
+              agentId,
+              {
+                ...toResumeOptionsFromStored(record),
+                // thread/read works while the native client holds the writer.
+                // A subsequent prompt upgrades this session in its lifecycle lane.
+                readOnlyHistory: this.getSessionStoreProviders("codex").includes(target.provider),
+              },
+            );
+          const agent = this.requireSessionAgent(agentId);
+          if (
+            agent.persistence?.sessionId !== target.sessionId ||
+            agent.provider !== target.provider
+          )
+            return false;
+          const history = await this.readProviderHistory(agent.session.streamHistory());
+          const last = history.entries.findLast(
+            (row) => row.item.type === "user_message" || row.item.type === "assistant_message",
+          );
+          if (last?.item.type !== "assistant_message") return false;
+          const result = await this.applyHistory(agent, history);
+          return result.kind !== "rewind_open";
+        }),
+      );
+    } finally {
+      this.collectingRuntimes.delete(agentId);
+    }
+  }
+
+  private async applyHistory(
+    agent: ActiveManagedAgent,
+    history: ProviderHistory,
+  ): Promise<ProviderHistoryReconcile> {
+    const agentId = agent.id;
+    const result = await this.timeline.reconcileProviderHistory({ agentId }, history.entries, {
+      publish: (commits) => {
+        for (const commit of commits) {
+          this.publishTimelineEvent(agentId, historyEvent(agent.provider, commit), commit);
         }
-        return result;
+      },
+    });
+    this.logger.info({ agentId, result: result.kind }, "agent.provider_history.reconciled");
+    if (result.kind === "diverged" || result.kind === "rewind_open") {
+      if (result.kind === "diverged") {
+        this.logger.warn({ agentId, reason: result.reason }, "agent.provider_history.diverged");
       }
-      if (result.kind === "unchanged") {
-        if (history.sessionMetrics !== undefined) {
-          agent.sessionMetrics = history.sessionMetrics;
-          this.emitState(agent);
-        }
-        return result;
-      }
-      if (result.kind === "unpublished") {
-        this.logger.error({ err: result.error, agentId }, "Failed to publish provider history");
-      }
-      await this.applyProviderSubagentHistory(agentId, history.subagents, { dispatch: true });
+      return result;
+    }
+    if (result.kind === "unchanged") {
       if (history.sessionMetrics !== undefined) {
         agent.sessionMetrics = history.sessionMetrics;
+        this.emitState(agent);
       }
-      this.touchUpdatedAt(agent);
-      this.emitState(agent);
-      return { kind: "appended" };
-    });
+      return result;
+    }
+    if (result.kind === "unpublished") {
+      this.logger.error({ err: result.error, agentId }, "Failed to publish provider history");
+    }
+    await this.applyProviderSubagentHistory(agentId, history.subagents, { dispatch: true });
+    if (history.sessionMetrics !== undefined) {
+      agent.sessionMetrics = history.sessionMetrics;
+    }
+    this.touchUpdatedAt(agent);
+    this.emitState(agent);
+    return { kind: "appended" };
   }
 
   /** Whether the timeline holds the agent's history, so reads need no provider session. */
@@ -3987,7 +4119,7 @@ export class AgentManager {
         isEligible,
         canStopRuntime: agent.session.canStopRuntime?.bind(agent.session),
         closeIfEligible: async (revalidate) => {
-          if (!agent.persistence?.sessionId) return false;
+          if (!agent.persistence?.sessionId || this.collectingRuntimes.has(agent.id)) return false;
           // Block prompt admission before entering the close lane. A skipped close also
           // releases this barrier, so the waiting prompt keeps the existing runtime.
           this.collectingRuntimes.add(agent.id);

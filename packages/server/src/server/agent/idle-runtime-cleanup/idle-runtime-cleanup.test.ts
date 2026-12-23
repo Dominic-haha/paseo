@@ -397,3 +397,36 @@ test("disabling lets a started close finish but prevents the next closure in tha
     { agentId: "sibling", provider: "test", sessionId: "sibling" },
   ]);
 });
+
+test("a native writer yields quickly only after its entire family is safe", async () => {
+  const writer = new Runtime("writer");
+  const other = new Runtime("other");
+  const child = new Runtime("child");
+  child.parentAgentId = writer.id;
+  other.probe = vi.fn(async () => true);
+  child.probe = vi.fn(async () => false);
+  let now = 2000;
+  const cleanup = createIdleRuntimeCleanup({
+    enabled: true,
+    logger: createTestLogger(),
+    now: () => now,
+    runtimes: () => [writer, other, child].map((r) => r.capture()),
+    releaseWriter: (r) => r.agentId === writer.id,
+    schedule: (_, ms) => {
+      expect(ms).toBe(2000);
+      return () => {};
+    },
+  });
+  onTestFinished(() => cleanup.close());
+  await cleanup.sweep(true);
+  expect(writer.closed).toBe(false);
+  expect(other.probe).not.toHaveBeenCalled();
+  child.probe = async () => true;
+  now += 2000;
+  await cleanup.sweep(true);
+  expect(writer.closed).toBe(false);
+  now += 2000;
+  await cleanup.sweep(true);
+  expect(writer.closed).toBe(true);
+  expect(other.closed).toBe(false);
+});

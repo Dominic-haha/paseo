@@ -11233,7 +11233,12 @@ describe("Codex importable sessions", () => {
       },
       {
         method: "thread/list",
-        params: { limit: 50, sortKey: "updated_at", cwd: "/workspace/project-a" },
+        params: {
+          limit: 50,
+          sortKey: "updated_at",
+          sourceKinds: ["cli", "vscode", "appServer", "exec"],
+          cwd: "/workspace/project-a",
+        },
       },
     ]);
   });

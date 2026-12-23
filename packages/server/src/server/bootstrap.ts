@@ -1275,6 +1275,7 @@ async function assemblePaseoDaemon({
     wsServer?.resolveVoiceCallerContext(agentId)?.enableVoiceTools === true;
   const initialAgentManagerState = providerSnapshotManager.getAgentManagerProviderState();
   const agentManager = new AgentManager({
+    autoSyncHistory: process.env.MOODYTIGER_HISTORY_SYNC === "1",
     pluginLifecycle: pluginRuntime,
     pluginSessions: pluginRuntime,
     clients: initialAgentManagerState.clients,
@@ -1941,6 +1942,9 @@ async function assemblePaseoDaemon({
   const idleRuntimeCleanup = createIdleRuntimeCleanup({
     enabled: daemonConfigStore.get().idleRuntimeCleanup !== false,
     runtimes: () => agentManager.getRuntimeCleanupCandidates(),
+    releaseWriter: agentManager.providerHistorySync
+      ? (runtime) => agentManager.canReleaseWriter(runtime.agentId)
+      : undefined,
     isProtected: (agentId) =>
       agentSubscriptions.hasPendingForCaller(agentId) ||
       (wsServer?.agentMessages.hasPending(agentId) ?? false),

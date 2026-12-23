@@ -1954,10 +1954,12 @@ export class Session {
   }
 
   private subscribeAgentTimelines(agentIds: string[]): OwnedSubscription {
+    let releaseHistory: (() => void) | undefined;
     const owner = this.delivery.begin(
       "timelines",
       undefined,
       (id) => {
+        releaseHistory?.();
         this.timelineSubscriptions.delete(id);
         this.refreshObservationProducers();
         this.workspaceObservation.scheduleReconcile();
@@ -1970,6 +1972,9 @@ export class Session {
       },
     );
     this.timelineSubscriptions.set(owner.id, { owner, agentIds: new Set(agentIds) });
+    // A scoped reader must never cause a provider process to launch.
+    if (!this.authorization.hasScope())
+      releaseHistory = this.agentManager.providerHistorySync?.watch(agentIds);
     this.refreshObservationProducers();
     this.workspaceObservation.scheduleReconcile({ immediate: true });
     return owner;
@@ -11727,6 +11732,13 @@ export class Session {
     text: string,
     caller?: DaemonCaller,
   ): Promise<void> {
+    if (
+      this.agentManager.providerHistorySync &&
+      !this.authorization.hasScope() &&
+      !this.agentManager.hasInFlightRun(agentId)
+    ) {
+      await this.agentManager.providerHistorySync.beforeSend(agentId);
+    }
     await ensureAgentLoaded(agentId, {
       agentManager: this.agentManager,
       agentStorage: this.agentStorage,

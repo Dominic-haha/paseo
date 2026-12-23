@@ -9,6 +9,7 @@ import {
   type ManagedImportableProviderSession,
 } from "./agent-manager.js";
 import { AgentStorage, type StoredAgentRecord } from "./agent-storage.js";
+import { ProviderHistorySync } from "./provider-history-sync.js";
 import { ProviderSnapshotManager } from "./provider-snapshot-manager.js";
 import { createStoredAgentTimeline } from "./timeline/index.js";
 import { openTestTimelineDatabase } from "./timeline/testing.js";
@@ -866,6 +867,122 @@ function makeStoredProviderSession(input: {
   };
 }
 
+function watchProviderHistory() {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-05-01T00:00:00Z"));
+  const storage = {
+    get: async (id: string) =>
+      makeStoredProviderSession({
+        id,
+        cwd: "/tmp/test",
+        sessionId: "session-" + id,
+        nativeHandle: "native-" + id,
+        archivedAt: id === "archived" ? "2026-04-30T12:00:00Z" : null,
+      }),
+  };
+  let stamp = Date.now();
+  // The host marks agents closed on startup, after the external turn.
+  const recovered = {
+    get: async (id: string) => ({ ...(await storage.get(id)), updatedAt: "2026-05-02T00:00:00Z" }),
+  };
+  const list = vi.fn(async () =>
+    makeImportableSessionsResult(
+      ["one", "two", "archived"].map((id) =>
+        makeImportableSession({
+          sessionId: "native-" + id,
+          lastActivityAt: new Date(stamp).toISOString(),
+        }),
+      ),
+    ),
+  );
+  const sync = vi.fn(async () => true);
+  const onFailure = vi.fn();
+  const watcher = new ProviderHistorySync({ storage: recovered, list, sync, onFailure });
+  onTestFinished(() => {
+    watcher.stop();
+    vi.useRealTimers();
+  });
+  return {
+    watcher,
+    sync,
+    list,
+    onFailure,
+    advanceStamp: () => {
+      stamp = Date.now();
+    },
+  };
+}
+
+test("automatic history shares provider scans, waits for stable native handles and releases each reader", async () => {
+  const { watcher, list, sync, advanceStamp } = watchProviderHistory();
+  const first = watcher.watch(["one", "one", "archived"]);
+  const second = watcher.watch(["one", "two"]);
+  await vi.advanceTimersByTimeAsync(350);
+  expect(list).toHaveBeenCalledExactlyOnceWith({
+    providerFilter: new Set(["codex"]),
+    limit: 50,
+    metadataOnly: true,
+  });
+  first();
+  first();
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(sync).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(sync).toHaveBeenCalledTimes(2);
+  expect(sync).toHaveBeenCalledWith(
+    expect.objectContaining({ agentId: "one", sessionId: "session-one" }),
+    expect.any(Function),
+  );
+  await vi.advanceTimersByTimeAsync(12000);
+  expect(sync).toHaveBeenCalledTimes(2);
+  second();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("automatic history retries busy targets and isolates failures in a second pane", async () => {
+  const { watcher, sync, onFailure } = watchProviderHistory();
+  sync.mockRejectedValueOnce(new Error("native writer")).mockResolvedValueOnce(false);
+  watcher.watch(["one", "two"]);
+  await vi.advanceTimersByTimeAsync(4350);
+  expect(sync).toHaveBeenCalledTimes(2);
+  expect(onFailure).toHaveBeenCalledWith("codex");
+  await vi.advanceTimersByTimeAsync(16000);
+  expect(sync).toHaveBeenCalledTimes(4);
+  await vi.advanceTimersByTimeAsync(16000);
+  expect(sync).toHaveBeenCalledTimes(4);
+});
+
+test("automatic history ignores in-flight listings after a disconnect and rescans on reconnect", async () => {
+  const { watcher, list, sync } = watchProviderHistory();
+  const release = watcher.watch(["one"]);
+  await vi.advanceTimersByTimeAsync(350);
+  const original = list.getMockImplementation()!;
+  list.mockImplementationOnce(async () => {
+    release();
+    return original();
+  });
+  await vi.advanceTimersByTimeAsync(4000);
+  expect(sync).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  watcher.watch(["one"]);
+  await vi.advanceTimersByTimeAsync(4350);
+  expect(sync).toHaveBeenCalledTimes(1);
+});
+
+test("automatic history catches up before a quick reply and skips the same revision on the next scan", async () => {
+  const { watcher, sync, list, advanceStamp } = watchProviderHistory();
+  watcher.watch(["one", "archived"]);
+  await watcher.beforeSend("archived");
+  await watcher.beforeSend("unobserved");
+  expect(list).not.toHaveBeenCalled();
+  await watcher.beforeSend("one");
+  await vi.advanceTimersByTimeAsync(350);
+  expect(sync).toHaveBeenCalledTimes(1);
+  advanceStamp();
+  await watcher.beforeSend("one");
+  expect(sync).toHaveBeenCalledTimes(2);
+});
 class ProviderImportHarness {
   readonly storage: AgentStorage;
   readonly manager: ImportSessionAgentManager;
