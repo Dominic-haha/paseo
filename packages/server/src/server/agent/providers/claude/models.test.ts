@@ -397,6 +397,39 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
     expect(discovered.incomplete).toBeUndefined();
   });
 
+  it("follows the CLI default and keeps older explicit choices addressable", async () => {
+    const configDir = await createClaudeConfigDir({});
+    const advertised = (value: string, resolvedModel: string) => ({
+      value,
+      resolvedModel,
+      description: "",
+      displayName: value,
+    });
+    const client = new ClaudeAgentClient({
+      logger: createTestLogger(),
+      resolveVersion: async () => "2.1.357",
+      runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
+      discoverModels: async () => [
+        advertised("default", "claude-opus-5-6"),
+        advertised("opus", "claude-opus-5-6"),
+        advertised("sonnet", "claude-sonnet-5-6"),
+        advertised("other", "claude-opus-5-7"),
+        advertised("test", "<synthetic>"),
+      ],
+    });
+    const { models } = await client.fetchCatalog({
+      scope: "workspace",
+      cwd: configDir,
+      force: true,
+    });
+    expect(models.filter((m) => m.isDefault).map((m) => m.id)).toEqual(["claude-opus-5-6"]);
+    expect(models.filter((m) => m.id === "claude-opus-5-6")).toHaveLength(1);
+    expect(models.find((m) => m.id === "claude-opus-5-5")?.legacy).toBe(true);
+    expect(models.find((m) => m.id === "claude-sonnet-5-6")?.label).toBe("Sonnet 5.6");
+    expect(models.find((m) => m.id === "claude-opus-5-7")?.contextWindowMaxTokens).toBeUndefined();
+    expect(findClaudeModel("claude-opus-5-6")?.contextWindowMaxTokens).toBe(1000000);
+    expect(models.some((m) => m.id === "<synthetic>")).toBe(false);
+  });
   it("keeps the curated catalog when discovery does not advertise Mythos", async () => {
     const configDir = await createClaudeConfigDir({});
     const client = new ClaudeAgentClient({

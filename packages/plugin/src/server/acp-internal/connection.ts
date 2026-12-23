@@ -494,7 +494,12 @@ async function listSessions(
     boundarySessionId: "sessions",
     signal,
     run: (runtime) =>
-      runtime.listSessions({ cwd: input.cwd, limit: input.limit, extraScanDeadline }),
+      runtime.listSessions({
+        cwd: input.cwd,
+        limit: input.limit,
+        fullCatalog: input.fullCatalog,
+        extraScanDeadline,
+      }),
     publish(selected) {
       state.emit({
         type: "sessions",
@@ -1415,17 +1420,25 @@ class AcpRuntime {
   async listSessions({
     cwd,
     limit,
+    fullCatalog,
     extraScanDeadline,
   }: {
+    fullCatalog?: boolean;
     cwd?: string;
     limit?: number;
     extraScanDeadline: number;
   }): Promise<SessionInfo[]> {
-    const wanted = Math.min(limit ?? SESSION_SCAN_LIMIT, SESSION_SCAN_LIMIT);
+    // The host owns the overall listing deadline. Only its automatic catalog
+    // scan traverses all pages. Interactive discovery retains its short budget.
+    const scanLimit = fullCatalog ? Infinity : SESSION_SCAN_LIMIT;
+    const wanted = fullCatalog
+      ? Infinity
+      : Math.min(limit ?? SESSION_SCAN_LIMIT, SESSION_SCAN_LIMIT);
+    const cursors = new Set<string>();
     const sessions: SessionInfo[] = [];
     let cursor: string | undefined;
     // ACP does not guarantee that sessions arrive in recency order.
-    for (let pages = 0; pages < SESSION_SCAN_LIMIT; pages += 1) {
+    for (let pages = 0; pages < scanLimit; pages += 1) {
       // Once we have enough rows, pages can improve the order only within the original budget.
       const remainingMs =
         cursor && sessions.length >= wanted ? extraScanDeadline - performance.now() : undefined;
@@ -1438,9 +1451,10 @@ class AcpRuntime {
               () => undefined,
             );
       if (!page) break;
-      sessions.push(...page.sessions.slice(0, SESSION_SCAN_LIMIT - sessions.length));
+      sessions.push(...page.sessions.slice(0, scanLimit - sessions.length));
       cursor = page.nextCursor ?? undefined;
-      if (!cursor || sessions.length === SESSION_SCAN_LIMIT) break;
+      if (!cursor || sessions.length === scanLimit || cursors.has(cursor)) break;
+      cursors.add(cursor);
     }
     return sessions.sort((a, b) => sessionUpdatedAt(b) - sessionUpdatedAt(a)).slice(0, wanted);
   }

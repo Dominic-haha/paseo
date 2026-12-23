@@ -1499,6 +1499,48 @@ describe.each(TIMELINE_CONTRACT_BACKENDS)("provider history over a $name backend
     expect(tail).toMatchObject({ epoch: first.head.epoch, startSeq: 1, endSeq: 4 });
   });
 
+  it("limits ID-less replay to a verified Copilot prefix, preserving repeats and conflicts", async () => {
+    const native = (text: string): TimelineEntry => ({ item: { type: "user_message", text } });
+    const { timeline } = await owned([native("a"), reply("A")]);
+    const rows = [native("a"), reply("A"), native("a"), reply("Again")];
+    expect(await timeline.reconcileProviderHistory(scope, rows)).toMatchObject({
+      kind: "diverged",
+    });
+    const options = { acpReplay: "copilot" } as const;
+    expect(
+      await timeline.reconcileProviderHistory(scope, [native("changed"), ...rows], options),
+    ).toMatchObject({ kind: "diverged" });
+    expect(await timeline.reconcileProviderHistory(scope, rows, options)).toMatchObject({
+      kind: "appended",
+    });
+    expect(await timeline.reconcileProviderHistory(scope, rows, options)).toMatchObject({
+      kind: "unchanged",
+    });
+    expect(texts(await timeline.readRows(scope))).toEqual(["a", "A", "a", "Again"]);
+  });
+
+  it("keeps native conflicts in Vibe replay and accepts a new ID for an acknowledged local send", async () => {
+    const { timeline } = await owned([
+      prompt("a"),
+      reply("A"),
+      { item: { type: "user_message", messageId: "local", clientMessageId: "local", text: "b" } },
+    ]);
+    await timeline.attachProviderMessageId(scope, "local", "sent");
+    await timeline.append(scope, [reply("B")]);
+    const options = { acpReplay: "mistral-vibe" } as const;
+    const tail = [prompt("b"), reply("B"), prompt("c"), reply("C")];
+    expect(
+      await timeline.reconcileProviderHistory(
+        scope,
+        [promptText("different", "a"), reply("A"), ...tail],
+        options,
+      ),
+    ).toMatchObject({ kind: "diverged" });
+    expect(
+      await timeline.reconcileProviderHistory(scope, [prompt("a"), reply("A"), ...tail], options),
+    ).toMatchObject({ kind: "appended" });
+  });
+
   it("acknowledges provider prompts that replay with a client ID", async () => {
     const timeline = new AgentTimeline(new DeferredTimelineBackend(create()));
     const steer = (id: string): TimelineEntry => ({

@@ -9,6 +9,7 @@ export type ProviderHistoryPlan =
 interface Prompt {
   id: string | undefined;
   text: string;
+  local?: boolean;
 }
 
 interface ProviderPrompt extends Prompt {
@@ -26,6 +27,8 @@ export function planProviderHistory(input: {
   prompts: readonly TimelinePrompt[];
   provider: readonly TimelineEntry[];
   activeSegmentStartSeq?: number;
+  /** Only for automatic replay after verifying the same native session. */
+  acpReplay?: "copilot" | "mistral-vibe";
 }): ProviderHistoryPlan {
   const segmentStart = input.activeSegmentStartSeq ?? 0;
   const segmentRows =
@@ -36,7 +39,12 @@ export function planProviderHistory(input: {
       : input.prompts;
   const owned = ownedPrompts(segmentRows, segmentPrompts);
   const provider = providerPrompts(input.provider);
-  if ([...owned.prompts, ...provider].some((prompt) => prompt.id === undefined)) {
+  const mode = segmentStart === 0 ? input.acpReplay : undefined;
+  const withoutIds =
+    mode === "copilot" &&
+    provider.length > 0 &&
+    provider.every((prompt) => prompt.id === undefined && prompt.text.trim().length > 0);
+  if (!withoutIds && [...owned.prompts, ...provider].some((prompt) => prompt.id === undefined)) {
     return { kind: "diverged", reason: "A prompt has no provider id" };
   }
   if (owned.prompts.length > provider.length) {
@@ -46,6 +54,7 @@ export function planProviderHistory(input: {
   if (
     provider.some(
       (prompt, index) =>
+        prompt.id !== undefined &&
         index > 0 &&
         prompt.id === provider[index - 1].id &&
         prompt.clientMessageId === provider[index - 1].clientMessageId,
@@ -53,7 +62,17 @@ export function planProviderHistory(input: {
   ) {
     return { kind: "diverged", reason: "The provider history has two prompts with one id" };
   }
-  if (owned.prompts.some((prompt, index) => !samePrompt(prompt, provider[index]))) {
+  // Copilot omits prompt IDs entirely on ACP replay. Vibe assigns a new
+  // native ID to live prompts on reload. Keep matching the whole prefix,
+  // including order, repeated text and every previously known native ID.
+  const mismatch = owned.prompts.some((prompt, index) => {
+    const replay = provider[index];
+    if (samePrompt(prompt, replay)) return false;
+    if (prompt.text !== replay.text || !prompt.text.trim()) return true;
+    if (withoutIds) return false;
+    return mode !== "mistral-vibe" || !prompt.local;
+  });
+  if (mismatch) {
     return { kind: "diverged", reason: "The provider history has different prompts" };
   }
 
@@ -80,6 +99,7 @@ function ownedPrompts(
     if (!trailingUndeliveredPrompt) {
       acknowledged.push({
         id: prompt.providerMessageId ?? prompt.messageId,
+        local: prompt.submitted || !!row.item.clientMessageId,
         text: row.providerPromptText ?? row.item.text,
       });
     }

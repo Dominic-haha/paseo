@@ -2,7 +2,7 @@ import { useResolveChat } from "@/hooks/use-chat-actions";
 import Clock from "lucide-react-native/icons/clock";
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -18,7 +18,8 @@ import { useSessionStore } from "@/stores/session-store";
 import { useSidebarViewStore, type SidebarTaskView } from "@/stores/sidebar-view-store";
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import { AgentTaskList } from "./agent-task-list";
-import type { AgentTask } from "./agent-task-model";
+import { useIsCompactFormFactor } from "@/constants/layout";
+import { providerTitle, type AgentTask } from "./agent-task-model";
 import { useSidebarListBottomInsets } from "./sidebar-list-scroll";
 import { SidebarToastStage } from "./sidebar-toast-region";
 
@@ -53,6 +54,70 @@ export function TaskViewSwitch() {
   );
 }
 
+function ProviderShortcut({
+  provider,
+  active,
+  onSelect,
+}: {
+  provider: string | null;
+  active: boolean;
+  onSelect: (id: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const press = useCallback(() => onSelect(provider), [provider, onSelect]);
+  return (
+    <PressHighlight
+      accessibilityRole="button"
+      aria-selected={active}
+      testID={"mobile-provider-" + (provider ?? "all")}
+      onPress={press}
+      style={styles.shortcut}
+      highlightStyle={styles.selected}
+    >
+      <Text style={[styles.shortcutText, active && styles.current]} numberOfLines={1}>
+        {provider ? providerTitle(provider) : t("controlCenter.allAgents")}
+      </Text>
+      {active ? <View style={styles.indicator} /> : null}
+    </PressHighlight>
+  );
+}
+
+function useMobileProviderFilter(rows: AgentTask[]) {
+  const compact = useIsCompactFormFactor();
+  const [choice, choose] = useState<string | null>(null);
+  const providers = useMemo(
+    () => Array.from(new Set(rows.map((row) => row.agent.provider))).sort(),
+    [rows],
+  );
+  const current = compact && choice && providers.includes(choice) ? choice : null;
+  const visible = useMemo(
+    () => (current ? rows.filter((row) => row.agent.provider === current) : rows),
+    [current, rows],
+  );
+  const shortcuts = useMemo(
+    () =>
+      compact && providers.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.shortcuts}
+        >
+          {[null, ...providers].map((provider) => (
+            <ProviderShortcut
+              key={provider ?? "all"}
+              provider={provider}
+              active={current === provider}
+              onSelect={choose}
+            />
+          ))}
+        </ScrollView>
+      ) : null,
+    [compact, current, providers],
+  );
+  return { visible, shortcuts, choose, current };
+}
+
 const Task = memo(function Task({
   item,
   selected,
@@ -64,6 +129,7 @@ const Task = memo(function Task({
 }) {
   const { agent, bucket } = item;
   const { t } = useTranslation();
+  const compact = useIsCompactFormFactor();
   const time = useActivityTime(agent.lastActivityAt);
   const name = agent.title?.trim() || t("schedules.untitledAgent");
   const resolve = useResolveChat();
@@ -87,7 +153,7 @@ const Task = memo(function Task({
       style={[styles.task, selected && styles.selected]}
       highlightStyle={styles.selected}
     >
-      <Text style={styles.title} numberOfLines={2}>
+      <Text style={styles.title} numberOfLines={compact ? 1 : 2}>
         {name}
       </Text>
 
@@ -127,6 +193,14 @@ export function SidebarAgentTasks({
     () => buildControlCenter(directories, agents, { query, bucket: null, serverId: null }),
     [directories, agents, query],
   );
+  const { visible, shortcuts, choose, current } = useMobileProviderFilter(rows);
+  const search = useCallback(
+    (value: string) => {
+      choose(null);
+      setQuery(value);
+    },
+    [choose],
+  );
   const addHost = useAddHost();
   const insets = useSidebarListBottomInsets();
   const selection = useActiveWorkspaceSelection();
@@ -154,7 +228,7 @@ export function SidebarAgentTasks({
             <View style={styles.field}>
               <SearchField
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={search}
                 placeholder={t("importSession.searchPlaceholder")}
                 clearAccessibilityLabel={t("shell.commandCenter.clearSearch")}
                 clearOnEscape
@@ -171,9 +245,10 @@ export function SidebarAgentTasks({
             />
           </View>
         ) : null}
+        {shortcuts}
       </>
     ),
-    [leading, directories.length, query, t, onHistory, historyPartial],
+    [shortcuts, search, leading, directories.length, query, t, onHistory, historyPartial],
   );
   const message = useMemo(
     () =>
@@ -205,8 +280,8 @@ export function SidebarAgentTasks({
       <AgentTaskList
         style={styles.body}
         contentStyle={contentStyle}
-        rows={rows}
-        filtered={!!query.trim()}
+        rows={visible}
+        filtered={!!query.trim() || !!current}
         header={header}
         empty={message}
         renderTask={renderTask}
@@ -220,6 +295,24 @@ export function SidebarAgentTasks({
 
 const styles = StyleSheet.create((theme) => ({
   body: { flex: 1, minHeight: 0 },
+  shortcuts: { paddingHorizontal: theme.spacing[2], gap: theme.spacing[1] },
+  shortcut: {
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
+  },
+  shortcutText: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.base },
+  current: { color: theme.colors.foreground, fontWeight: theme.fontWeight.semibold },
+  indicator: {
+    height: 2,
+    position: "absolute",
+    bottom: 3,
+    start: theme.spacing[2],
+    end: theme.spacing[2],
+    backgroundColor: theme.colors.foreground,
+  },
   switcher: {
     paddingHorizontal: theme.spacing[3],
     gap: theme.spacing[2],

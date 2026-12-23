@@ -2033,6 +2033,7 @@ export class ClaudeAgentClient implements AgentClient {
     this.version = Promise.resolve(claudeCodeVersion);
     const env = this.buildProviderEnv();
     let discoveredModelIds = new Set<string>();
+    let recommendedId: string | undefined;
     let incomplete = false;
     try {
       const advertisedModels = await runProviderRefreshActivity(context, "models", () =>
@@ -2043,6 +2044,9 @@ export class ClaudeAgentClient implements AgentClient {
           signal: context?.signal,
         }),
       );
+      recommendedId =
+        advertisedModels.find((model) => model.value === "default")?.resolvedModel ??
+        advertisedModels.find((model) => model.value === "opus")?.resolvedModel;
       discoveredModelIds = new Set(
         advertisedModels
           .map((model) => normalizeClaudeRuntimeModelId(model.resolvedModel ?? model.value))
@@ -2062,6 +2066,7 @@ export class ClaudeAgentClient implements AgentClient {
         claudeConfigDir(env),
         claudeCodeVersion,
         discoveredModelIds,
+        recommendedId,
       ),
     );
     return {

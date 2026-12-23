@@ -3849,7 +3849,10 @@ export class AgentManager {
     const agent = this.agents.get(agentId);
     return (
       !!agent &&
-      this.getSessionStoreProviders("codex").includes(agent.provider) &&
+      // These CLIs take an exclusive writer lock even while awaiting input.
+      (this.getSessionStoreProviders("codex").includes(agent.provider) ||
+        this.getSessionStoreProviders("copilot").includes(agent.provider) ||
+        this.getSessionStoreProviders("omp").includes(agent.provider)) &&
       agent.lifecycle === "idle" &&
       !agent.background &&
       !agent.internal &&
@@ -3926,7 +3929,11 @@ export class AgentManager {
             (row) => row.item.type === "user_message" || row.item.type === "assistant_message",
           );
           if (last?.item.type !== "assistant_message") return false;
-          const result = await this.applyHistory(agent, history);
+          const result = await this.applyHistory(
+            agent,
+            history,
+            this.acpReplayMode(target.provider),
+          );
           return result.kind !== "rewind_open";
         }),
       );
@@ -3935,12 +3942,21 @@ export class AgentManager {
     }
   }
 
+  private acpReplayMode(provider: string) {
+    for (const kind of ["copilot", "mistral-vibe"] as const) {
+      if (this.getSessionStoreProviders(kind).includes(provider)) return kind;
+    }
+    return undefined;
+  }
+
   private async applyHistory(
     agent: ActiveManagedAgent,
     history: ProviderHistory,
+    acpReplay?: "copilot" | "mistral-vibe",
   ): Promise<ProviderHistoryReconcile> {
     const agentId = agent.id;
     const result = await this.timeline.reconcileProviderHistory({ agentId }, history.entries, {
+      acpReplay,
       publish: (commits) => {
         for (const commit of commits) {
           this.publishTimelineEvent(agentId, historyEvent(agent.provider, commit), commit);

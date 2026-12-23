@@ -93,3 +93,16 @@ it("shows the installed Android preview version instead of the upstream package 
     }),
   ).toBe("0.22.4");
 });
+
+it("shows the installed iOS preview version instead of the upstream package version", () => {
+  expect(
+    resolveAppVersion({
+      packageVersion: "0.22.2",
+      platformOs: "ios",
+      expoConfig: {
+        version: "0.22.4",
+        ios: { bundleIdentifier: "com.moodytiger.agentos.preview" },
+      },
+    }),
+  ).toBe("0.22.4");
+});

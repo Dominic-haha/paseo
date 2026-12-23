@@ -5,7 +5,7 @@ import { useNewChat } from "@/hooks/use-chat-actions";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { memo, useState, useCallback, useMemo, type ReactElement } from "react";
-import { FlatList, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { FlatList, Platform, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useProviderIcon } from "@/components/provider-icons";
 import { DensityIcon } from "@/components/ui/density-icon";
@@ -100,6 +100,7 @@ export function AgentTaskList({
       contentContainerStyle={contentStyle}
       data={items}
       keyExtractor={taskKey}
+      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={header}
       ListEmptyComponent={empty}

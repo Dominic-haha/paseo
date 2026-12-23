@@ -14,6 +14,7 @@ const {
 const MANAGED_ENV_KEYS = [
   "APP_VARIANT",
   "MOODYTIGER_ANDROID_VERSION",
+  "MOODYTIGER_IOS_VERSION",
   "PASEO_FDROID_BUILD",
   "PASEO_IOS_NIGHTLY",
   "PASEO_ANDROID_NIGHTLY",
@@ -271,4 +272,16 @@ it("only allows sideloaded tablet previews to request APK installs", () => {
   expect(loadAppConfig().android.permissions).not.toContain(permission);
   withEnv({ PASEO_FDROID_BUILD: "1", MOODYTIGER_ANDROID_VERSION: "0.22.4" });
   expect(() => loadAppConfig()).toThrow();
+});
+
+it("keeps the iPhone and iPad preview separate from APK distribution", () => {
+  withEnv({ MOODYTIGER_IOS_VERSION: "0.22.8", APP_VARIANT: "production" });
+  const preview = loadAppConfig();
+  expect(preview.ios.bundleIdentifier).toBe("com.moodytiger.agentos.preview");
+  expect(preview.ios.buildNumber).toBe("22008999");
+  expect(preview.ios.supportsTablet).toBe(true);
+  expect(preview.ios.infoPlist.NSLocalNetworkUsageDescription).toContain("电脑");
+  expect(preview.android.permissions).not.toContain("android.permission.REQUEST_INSTALL_PACKAGES");
+  withEnv({ MOODYTIGER_ANDROID_VERSION: "0.22.8" });
+  expect(() => loadAppConfig()).toThrow(/one MoodyTiger/);
 });

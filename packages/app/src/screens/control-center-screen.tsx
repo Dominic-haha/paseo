@@ -14,7 +14,7 @@ import { ControlCenterPanes } from "./control-center-panes";
 import PanelRight from "lucide-react-native/icons/panel-right";
 import Plus from "lucide-react-native/icons/plus";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -112,6 +112,8 @@ const AgentCard = memo(function AgentCard({
   onPin: (agent: AggregatedAgent) => void;
 }) {
   const { t } = useTranslation();
+  const compact = useIsCompactFormFactor();
+  const stacked = rail || compact;
   const time = useActivityTime(agent.lastActivityAt);
   const open = useCallback(() => onOpen(agent), [agent, onOpen]);
   const pin = useCallback(() => onPin(agent), [agent, onPin]);
@@ -137,13 +139,13 @@ const AgentCard = memo(function AgentCard({
             {name}
           </Text>
 
-          {rail ? (
+          {stacked ? (
             <Text style={[styles.label, styles[bucket]]} numberOfLines={1}>
               {status} · {agent.serverLabel} · {time}
             </Text>
           ) : null}
         </View>
-        {!rail ? (
+        {!stacked ? (
           <View style={styles.trailing}>
             <Text style={[styles.label, styles[bucket]]}>{status}</Text>
             <Text style={styles.muted} numberOfLines={1}>
@@ -162,7 +164,7 @@ const AgentCard = memo(function AgentCard({
         aria-selected={pinned}
         onPress={pin}
       >
-        {!rail && !pinned && !full ? t("controlCenter.split") : null}
+        {!stacked && !pinned && !full ? t("controlCenter.split") : null}
       </Button>
     </View>
   );
@@ -263,6 +265,20 @@ function HostOption({
         {label}
       </Text>
     </PressHighlight>
+  );
+}
+
+function StatusFilters({ compact, children }: { compact: boolean; children: ReactNode }) {
+  if (!compact) return <View style={styles.filters}>{children}</View>;
+  return (
+    <ScrollView
+      horizontal
+      keyboardShouldPersistTaps="handled"
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={styles.row}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -545,13 +561,14 @@ export function ControlCenterScreen({
           variant="outline"
           leftIcon={Clock}
           onPress={history.open}
+          accessibilityLabel={t("importSession.history")}
           testID="control-import"
           style={styles.importButton}
         >
-          {t("importSession.history")}
+          {compact ? null : t("importSession.history")}
         </Button>
       ) : null,
-    [canCreate, history.open, t],
+    [compact, canCreate, history.open, t],
   );
   const header = useMemo(
     () => (
@@ -579,9 +596,12 @@ export function ControlCenterScreen({
               </View>
               {!rail ? importAction : null}
             </View>
-            <View style={styles.filters}>
+            <StatusFilters compact={compact}>
               {[null, ...STATUS_BUCKET_ORDER]
-                .filter((status) => !rail || !status || counts[status] > 0 || status === bucket)
+                .filter(
+                  (status) =>
+                    (!rail && !compact) || !status || counts[status] > 0 || status === bucket,
+                )
                 .map((status) => (
                   <StatusOption
                     key={status ?? "all"}
@@ -591,12 +611,13 @@ export function ControlCenterScreen({
                     onSelect={setBucket}
                   />
                 ))}
-            </View>
+            </StatusFilters>
           </>
         ) : null}
       </View>
     ),
     [
+      compact,
       historyPartial,
       count,
       side,

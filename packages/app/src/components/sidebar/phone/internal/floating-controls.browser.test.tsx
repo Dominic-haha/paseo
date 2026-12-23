@@ -89,6 +89,13 @@ function queryButton(container: HTMLElement, testID: string): HTMLElement {
 }
 
 describe("PhoneFloatingControls", () => {
+  it("offers the control center in the default agent view", () => {
+    const container = mountControls();
+    expect(queryButton(container, "sidebar-mobile-control-center").getAttribute("aria-label")).toBe(
+      i18n.t("controlCenter.title"),
+    );
+  });
+
   it("omits Usage from MoreSheet when Usage in sidebar is enabled", async () => {
     const container = mountControls();
     fireEvent.click(queryButton(container, "sidebar-more"));
@@ -103,7 +110,13 @@ describe("PhoneFloatingControls", () => {
     const menuItems = Array.from(sheet.querySelectorAll('[role="menuitem"]')).map((node) =>
       node.textContent?.trim(),
     );
-    expect(menuItems).toEqual(["Archived", "Schedules", "Add project", "Help and support"]);
+    expect(menuItems).toEqual([
+      "Archived",
+      i18n.t("controlCenter.title"),
+      "Schedules",
+      "Add project",
+      "Help and support",
+    ]);
   });
 
   it("keeps the plain Usage item in MoreSheet when Usage in sidebar is disabled and opens Usage", async () => {
@@ -129,6 +142,7 @@ describe("PhoneFloatingControls", () => {
     expect(menuItems).toEqual([
       "Usage",
       "Archived",
+      i18n.t("controlCenter.title"),
       "Schedules",
       "Add project",
       "Help and support",

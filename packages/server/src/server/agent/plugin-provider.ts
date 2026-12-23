@@ -451,6 +451,7 @@ class ProviderRuntime {
       query?: string;
       cwd?: string;
       limit?: number;
+      fullCatalog?: boolean;
     } = {},
   ): Promise<Extract<ProviderEvent, { type: "sessions" }>["sessions"]> {
     const connection = await this.ensureConnectionForListing();
@@ -1464,6 +1465,7 @@ class PluginAgentClient implements AgentClient {
       query: options.query,
       cwd: options.cwd,
       limit: options.limit,
+      ...(options.fullCatalog ? { fullCatalog: true } : {}),
     });
     return sessions.map((session) => ({
       providerHandleId: encodePersistence(session.persistence),

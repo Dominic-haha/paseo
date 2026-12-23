@@ -38,7 +38,7 @@ function resolveSecretFile(params) {
   return undefined;
 }
 
-function resolveBuildProfile(isFdroidBuild) {
+function resolveBuildProfile(isFdroidBuild, iosPreview) {
   if (isFdroidBuild) {
     return {
       androidPermissions: [
@@ -64,7 +64,9 @@ function resolveBuildProfile(isFdroidBuild) {
       [
         "expo-camera",
         {
-          cameraPermission: "Allow $(PRODUCT_NAME) to access your camera to scan pairing QR codes.",
+          cameraPermission: iosPreview
+            ? "扫描电脑上的配对二维码，连接你的智能体。"
+            : "Allow $(PRODUCT_NAME) to access your camera to scan pairing QR codes.",
         },
       ],
     ],
@@ -131,8 +133,13 @@ function resolveDistribution({
   isAndroidNightly,
   version,
   permissions,
+  iosPreview,
 }) {
-  const preview = readTrimmedEnv("MOODYTIGER_ANDROID_VERSION");
+  const androidPreview = readTrimmedEnv("MOODYTIGER_ANDROID_VERSION");
+  if (androidPreview && iosPreview) {
+    throw new Error("Set only one MoodyTiger preview platform per build");
+  }
+  const preview = androidPreview ?? iosPreview;
   if (
     preview &&
     (isFdroidBuild ||
@@ -141,7 +148,7 @@ function resolveDistribution({
       !/^\d+\.\d+\.\d+$/.test(preview))
   ) {
     throw new Error(
-      "MOODYTIGER_ANDROID_VERSION requires a standalone Android preview with an X.Y.Z version",
+      "MoodyTiger previews require a standalone production build with an X.Y.Z version",
     );
   }
   const variant = preview
@@ -153,9 +160,37 @@ function resolveDistribution({
   return {
     variant,
     version: preview ?? version,
-    permissions: preview
+    iosPreview: Boolean(iosPreview),
+    permissions: androidPreview
       ? [...permissions, "android.permission.REQUEST_INSTALL_PACKAGES"]
       : permissions,
+  };
+}
+
+function resolveIosConfig(variant, appConfigVersion, iosPreview) {
+  return {
+    icon: "./assets/images/Paseo.icon",
+    supportsTablet: true,
+    infoPlist: {
+      ...(iosPreview
+        ? {
+            CFBundleDevelopmentRegion: "zh-Hans",
+            NSPhotoLibraryUsageDescription: "选择照片作为对话附件。",
+            NSLocalNetworkUsageDescription: "发现并连接同一局域网中的电脑，用于同步和继续对话。",
+          }
+        : {}),
+      NSMicrophoneUsageDescription: iosPreview
+        ? "录制并发送语音指令给当前智能体。"
+        : "This app needs access to the microphone for voice commands.",
+      ITSAppUsesNonExemptEncryption: false,
+    },
+    bundleIdentifier: variant.packageId,
+    ...(variant.googleServiceInfoPlist
+      ? { googleServicesFile: variant.googleServiceInfoPlist }
+      : {}),
+    ...(appConfigVersion.native?.iosBuildNumber
+      ? { buildNumber: appConfigVersion.native.iosBuildNumber }
+      : {}),
   };
 }
 
@@ -173,14 +208,16 @@ module.exports = ({ config } = {}) => {
     : (config?.version ?? pkg.version);
   const nightlyCommit = readTrimmedEnv("PASEO_NIGHTLY_COMMIT");
 
-  const buildProfile = resolveBuildProfile(isFdroidBuild);
-  const { variant, version, permissions } = resolveDistribution({
+  const iosPreviewVersion = readTrimmedEnv("MOODYTIGER_IOS_VERSION");
+  const buildProfile = resolveBuildProfile(isFdroidBuild, Boolean(iosPreviewVersion));
+  const { variant, version, permissions, iosPreview } = resolveDistribution({
     appVariant,
     isFdroidBuild,
     isMobileNightly,
     isAndroidNightly,
     version: nightlyVersionInput,
     permissions: buildProfile.androidPermissions,
+    iosPreview: iosPreviewVersion,
   });
   const appConfigVersion = getAppConfigVersion(version, {
     iosNightly: isIosNightly,
@@ -196,21 +233,7 @@ module.exports = ({ config } = {}) => {
     scheme: "paseo",
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
-    ios: {
-      icon: "./assets/images/Paseo.icon",
-      supportsTablet: true,
-      infoPlist: {
-        NSMicrophoneUsageDescription: "This app needs access to the microphone for voice commands.",
-        ITSAppUsesNonExemptEncryption: false,
-      },
-      bundleIdentifier: variant.packageId,
-      ...(variant.googleServiceInfoPlist
-        ? { googleServicesFile: variant.googleServiceInfoPlist }
-        : {}),
-      ...(appConfigVersion.native?.iosBuildNumber
-        ? { buildNumber: appConfigVersion.native.iosBuildNumber }
-        : {}),
-    },
+    ios: resolveIosConfig(variant, appConfigVersion, iosPreview),
     android: {
       adaptiveIcon: {
         backgroundColor: "#000000",
@@ -263,7 +286,9 @@ module.exports = ({ config } = {}) => {
       withAndroidSplashWindowBackground,
       withAndroidTransparentNavigationBar,
       ...buildProfile.notificationPlugins,
-      "expo-audio",
+      iosPreview
+        ? ["expo-audio", { microphonePermission: "录制并发送语音指令给当前智能体。" }]
+        : "expo-audio",
       [
         "expo-gradle-jvmargs",
         {

@@ -8098,6 +8098,42 @@ describe("ACP tool call rows", () => {
     }
   });
 
+  it("scans past 500 in a host catalog and stops on a repeated ACP cursor", async () => {
+    const harness = connectorHarness({
+      capabilities: { sessionCapabilities: { list: {} } },
+      handleRequest(runtime, request) {
+        if (request.method !== "session/list") return false;
+        const { cursor } = request.params as { cursor?: string };
+        const sessions = Array.from({ length: cursor ? 3 : 500 }, (_, i) => ({
+          sessionId: (cursor ?? "first") + i,
+          cwd: "/test",
+        }));
+        runtime.respond(request, { sessions, nextCursor: "next" });
+        return true;
+      },
+    });
+    const connection = await runAcpProvider({
+      id: "full-catalog",
+      label: "Catalog",
+      connector: harness.connector,
+    }).connect({ versions: [1], capabilities: ["prompt.message", "session.list"] });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+    try {
+      for (const fullCatalog of [false, true]) {
+        const requestId = String(fullCatalog);
+        await connection.send({ type: "sessions", requestId, fullCatalog });
+        const listed = await waitForEvent(
+          events,
+          (event) => event.type === "sessions" && event.requestId === requestId,
+        );
+        expect(listed.type === "sessions" && listed.sessions.length).toBe(fullCatalog ? 503 : 500);
+      }
+    } finally {
+      await connection.close();
+    }
+  });
+
   it("returns enough sessions and closes the connection when another page stalls", async () => {
     const harness = connectorHarness({
       capabilities: { sessionCapabilities: { list: {} } },

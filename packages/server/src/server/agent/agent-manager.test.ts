@@ -14309,6 +14309,31 @@ test("closeAgent persists one final closed snapshot", async () => {
   }
 });
 
+test("automatic history releases idle Copilot writers while leaving unrelated providers resident", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "provider-writer-"));
+  const manager = new AgentManager({
+    clients: {
+      copilot: new TestAgentClient("copilot"),
+      omp: new TestAgentClient("omp"),
+      pi: new TestAgentClient("pi"),
+    },
+    logger,
+  });
+  try {
+    for (const provider of ["copilot", "omp", "pi"]) {
+      const agent = await manager.createAgent({ provider, cwd: workdir }, undefined, {
+        workspaceId: undefined,
+      });
+      expect(manager.canReleaseWriter(agent.id)).toBe(provider !== "pi");
+      await manager.closeAgent(agent.id);
+      expect(manager.canReleaseWriter(agent.id)).toBe(false);
+    }
+  } finally {
+    for (const active of manager.listAgents()) await manager.closeAgent(active.id);
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
 test("idle runtime cleanup honors a provider veto and resumes the saved conversation", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-idle-cleanup-"));
   const storage = new AgentStorage(join(workdir, "agents"), logger);

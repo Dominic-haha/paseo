@@ -469,7 +469,14 @@ export type ProviderContent =
 
 export type ProviderInput =
   | { type: "catalog"; requestId: string; cwd?: string }
-  | { type: "sessions"; requestId: string; query?: string; cwd?: string; limit?: number }
+  | {
+      type: "sessions";
+      requestId: string;
+      query?: string;
+      cwd?: string;
+      limit?: number;
+      fullCatalog?: boolean;
+    }
   | {
       type: "session.open";
       requestId: string;
@@ -1201,6 +1208,7 @@ export const ProviderInputSchema: z.ZodType<ProviderInput> = z.discriminatedUnio
     .object({
       type: z.literal("sessions"),
       requestId: idSchema,
+      fullCatalog: z.boolean().optional(),
       query: z.string().optional(),
       cwd: z.string().optional(),
       limit: z.number().int().positive().optional(),

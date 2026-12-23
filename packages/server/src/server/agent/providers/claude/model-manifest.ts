@@ -266,23 +266,59 @@ function buildThinkingOptions(
   ];
 }
 
+// Preserve the exact, first-party version returned by Claude Code. In particular,
+// a new minor release must never normalize to the older major-only model.
+export function discoveredClaudeRelease(id: string): ClaudeModelManifestEntry | undefined {
+  const match = /^claude-(opus|sonnet)-(\d{1,2})-(\d{1,2})$/.exec(id);
+  if (!match || Number(match[2]) < 5 || (Number(match[2]) === 5 && Number(match[3]) < 6)) return;
+  const label = (match[1] === "opus" ? "Opus" : "Sonnet") + " " + match[2] + "." + match[3];
+  if (id === "claude-opus-5-6" || id === "claude-sonnet-5-6") {
+    return {
+      id,
+      label,
+      description: label,
+      defaultThinkingOptionId: "medium",
+      contextWindowMaxTokens: 1_000_000,
+      effortLevels: CLAUDE_EFFORT_LEVELS.xhigh,
+    };
+  }
+  // Availability does not imply the capabilities of an earlier model.
+  return { id, label, description: label };
+}
+
 export function getClaudeManifestModels(
   claudeCodeVersion?: string,
   discoveredModelIds?: ReadonlySet<string>,
+  recommendedId?: string,
 ): AgentModelDefinition[] {
-  const availableModels: readonly ClaudeModelManifestEntry[] = CLAUDE_MODEL_MANIFEST.filter(
+  const releases = Array.from(discoveredModelIds ?? [])
+    .map(discoveredClaudeRelease)
+    .filter(
+      (entry): entry is ClaudeModelManifestEntry => !!entry && !isClaudeManifestModelId(entry.id),
+    );
+  const availableModels: readonly ClaudeModelManifestEntry[] = [
+    ...releases,
+    ...CLAUDE_MODEL_MANIFEST,
+  ].filter(
     (model) =>
       isModelAvailableInClaudeCode(model, claudeCodeVersion) &&
       (discoveredModelIds === undefined ||
         !("requiresDiscovery" in model && model.requiresDiscovery) ||
         discoveredModelIds.has(model.id)),
   );
-  const defaultModel = availableModels.reduce<ClaudeModelManifestEntry | undefined>(
-    (selected, candidate) =>
-      (candidate.defaultPriority ?? 0) > (selected?.defaultPriority ?? 0) ? candidate : selected,
-    undefined,
-  );
+  const defaultModel =
+    releases.find((model) => model.id === recommendedId) ??
+    availableModels.reduce<ClaudeModelManifestEntry | undefined>(
+      (selected, candidate) =>
+        (candidate.defaultPriority ?? 0) > (selected?.defaultPriority ?? 0) ? candidate : selected,
+      undefined,
+    );
 
+  const superseded = new Set<string>();
+  if (defaultModel && releases.includes(defaultModel) && defaultModel.id.startsWith("claude-opus-"))
+    superseded.add("claude-opus-5-5");
+  if (releases.some((release) => release.id.startsWith("claude-sonnet-")))
+    superseded.add("claude-sonnet-5-5");
   const definitions: AgentModelDefinition[] = [];
   for (const model of availableModels) {
     const thinkingOptions = buildThinkingOptions(
@@ -302,7 +338,8 @@ export function getClaudeManifestModels(
     }
     if (model === defaultModel) {
       definition.isDefault = true;
-    } else if (model.legacy) {
+    } else if (model.legacy || superseded.has(model.id)) {
+      if (!model.legacy) definition.description = model.label + " · Previous release";
       // An older Claude Code can default to a previous release; the default stays current.
       definition.legacy = true;
     }
@@ -400,7 +437,8 @@ export function resolveClaudeDisabledThinkingForModel(
 ): ClaudeDisabledThinkingResolution {
   const normalizedModelId = normalizeClaudeManifestModelId(modelId);
   const model = normalizedModelId
-    ? CLAUDE_MODEL_MANIFEST.find((candidate) => candidate.id === normalizedModelId)
+    ? (CLAUDE_MODEL_MANIFEST.find((candidate) => candidate.id === normalizedModelId) ??
+      discoveredClaudeRelease(normalizedModelId))
     : undefined;
   return {
     supported:
@@ -432,7 +470,9 @@ export function claudeManifestModelSupportsUltracode(modelId: string | null | un
   const model: ClaudeModelManifestEntry | undefined = CLAUDE_MODEL_MANIFEST.find(
     (candidate) => candidate.id === normalized,
   );
-  return model?.effortLevels?.includes("xhigh") === true;
+  return (
+    (model ?? discoveredClaudeRelease(normalized ?? ""))?.effortLevels?.includes("xhigh") === true
+  );
 }
 
 /**
@@ -493,6 +533,7 @@ export function normalizeClaudeRuntimeModelId(value: string | null | undefined):
     return null;
   }
 
+  if (discoveredClaudeRelease(trimmed)) return trimmed;
   const runtimeMatch = trimmed.match(
     /claude[-_ ](mythos|fable|opus|sonnet|haiku)[-_ ]+(\d+)[-.](\d+)(\[1m\])?/i,
   );
@@ -503,9 +544,8 @@ export function normalizeClaudeRuntimeModelId(value: string | null | undefined):
       runtimeMatch[3],
       trimmed.toLowerCase().includes("[1m]"),
     );
-    if (normalizedModelId) {
-      return normalizedModelId;
-    }
+    if (normalizedModelId) return normalizedModelId;
+    if (runtimeMatch[3].length < 8) return null;
   }
 
   const singleSegmentMatch = trimmed.match(
@@ -554,6 +594,8 @@ function normalizeMajorMinorClaudeModelId(
 ): string | null {
   const family = familyValue.toLowerCase();
   const suffix = hasOneMillionContext ? "[1m]" : "";
+  const discovered = discoveredClaudeRelease(`claude-${family}-${major}-${minor}`);
+  if (discovered) return discovered.id;
   const candidates = [
     `claude-${family}-${major}-${minor}${suffix}`,
     `claude-${family}-${major}-${minor}`,

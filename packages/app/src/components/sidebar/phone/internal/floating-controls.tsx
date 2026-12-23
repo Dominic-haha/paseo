@@ -1,3 +1,6 @@
+import { router } from "expo-router";
+import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
+import { useSidebarViewStore } from "@/stores/sidebar-view-store";
 import Settings from "lucide-react-native/icons/settings";
 import { memo, useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,11 +44,12 @@ export function phoneFloatingControlsInsets(bottomSafeArea: number): SidebarList
   };
 }
 
+const Dashboard = withUnistyles(LayoutDashboard);
 const ThemedSearch = withUnistyles(builtinSidebarNavIcon("search"));
 const ThemedSettings = withUnistyles(Settings);
 
 /**
- * Search, Settings and More in a capsule on the left, New workspace as a plus button on the right, floating
+ * Search, Settings and More in a capsule on the left, the current view’s primary action on the right, floating
  * over the list. Rows scroll behind all of it.
  */
 export const PhoneFloatingControls = memo(function PhoneFloatingControls({
@@ -62,6 +66,11 @@ export const PhoneFloatingControls = memo(function PhoneFloatingControls({
   scrimOverhang?: number;
 }) {
   const { t } = useTranslation();
+  const agents = useSidebarViewStore((state) => state.taskView === "agents");
+  const openDashboard = useCallback(() => {
+    actions.closeSidebar();
+    router.navigate("/control-center");
+  }, [actions]);
   const openNewWorkspace = useOpenNewWorkspace(actions.closeSidebar);
   const setCommandCenterOpen = useKeyboardShortcutsStore((state) => state.setCommandCenterOpen);
   const openSearch = useCallback(() => setCommandCenterOpen(true), [setCommandCenterOpen]);
@@ -127,14 +136,30 @@ export const PhoneFloatingControls = memo(function PhoneFloatingControls({
 
   return (
     <View style={styles.overlay} pointerEvents="box-none" testID="sidebar-floating-controls">
-      <FloatingPlusLauncher
-        bottomSafeArea={bottomSafeArea}
-        accessibilityLabel={t(builtinSidebarNavLabelKey("new-workspace"))}
-        onTapNewWorkspace={openNewWorkspace}
-        onBeforeNavigate={actions.closeSidebar}
-      >
-        {renderFloatingBar}
-      </FloatingPlusLauncher>
+      {agents ? (
+        renderFloatingBar(
+          <FloatingCapsule>
+            <ToolbarButton
+              size="floating"
+              label={t("controlCenter.title")}
+              onPress={openDashboard}
+              testID="sidebar-mobile-control-center"
+            >
+              <Dashboard size={glyphSize} uniProps={foregroundIconColorMapping} />
+            </ToolbarButton>
+          </FloatingCapsule>,
+          {},
+        )
+      ) : (
+        <FloatingPlusLauncher
+          bottomSafeArea={bottomSafeArea}
+          accessibilityLabel={t(builtinSidebarNavLabelKey("new-workspace"))}
+          onTapNewWorkspace={openNewWorkspace}
+          onBeforeNavigate={actions.closeSidebar}
+        >
+          {renderFloatingBar}
+        </FloatingPlusLauncher>
+      )}
     </View>
   );
 });

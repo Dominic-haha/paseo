@@ -6,6 +6,7 @@ import type { AgentModelDefinition } from "../../agent-sdk-types.js";
 import {
   getClaudeCustomModelThinkingOptions,
   getClaudeManifestModels,
+  discoveredClaudeRelease,
   normalizeClaudeManifestModelId,
   normalizeClaudeRuntimeModelId as normalizeClaudeManifestRuntimeModelId,
 } from "./model-manifest.js";
@@ -45,7 +46,10 @@ export function findClaudeModel(
   if (!normalizedModelId) {
     return undefined;
   }
-  return getClaudeModels().find((model) => model.id === normalizedModelId);
+  const models = discoveredClaudeRelease(normalizedModelId)
+    ? getClaudeManifestModels(undefined, new Set([normalizedModelId]))
+    : getClaudeModels();
+  return models.find((model) => model.id === normalizedModelId);
 }
 
 export function getClaudeContextWindowMaxTokens(
@@ -62,8 +66,13 @@ export async function getClaudeModelsWithSettings(
   configDir: string,
   claudeCodeVersion?: string,
   discoveredModelIds: ReadonlySet<string> = new Set(),
+  recommendedId?: string,
 ): Promise<AgentModelDefinition[]> {
-  const hardcodedModels = getClaudeManifestModels(claudeCodeVersion, discoveredModelIds);
+  const hardcodedModels = getClaudeManifestModels(
+    claudeCodeVersion,
+    discoveredModelIds,
+    recommendedId,
+  );
   const settingsModels = await readClaudeSettingsModels(logger, configDir);
   if (settingsModels.length === 0) {
     return hardcodedModels;
