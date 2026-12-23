@@ -13,7 +13,7 @@ export { WorkspaceWindowActions } from "./window-actions";
 interface CompactWorkspaceHeaderProps {
   headerVariant: "compact" | "full";
   isLoading: boolean;
-  title: string;
+  title: string | React.ReactElement;
   /** A line under the title. */
   subtitle: ReactNode;
   inDesktopTitlebar: boolean;

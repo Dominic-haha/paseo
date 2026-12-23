@@ -4,6 +4,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
   controlCenter: {
+    newConversation: "새 대화",
     chats: "채팅",
     pending: "확인 대기",
     noPending: "확인할 항목이 없습니다",

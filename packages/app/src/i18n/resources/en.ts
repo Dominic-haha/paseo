@@ -3,6 +3,7 @@ import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
   controlCenter: {
+    newConversation: "New chat",
     chats: "Chats",
     pending: "Pending",
     noPending: "Nothing awaiting approval",

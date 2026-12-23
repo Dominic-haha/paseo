@@ -1,3 +1,8 @@
+import { NewTabLauncherProvider } from "@/workspace-tabs/launcher";
+import { WorkspaceHeader } from "./workspace-header";
+import { ConversationTitle } from "./conversation-title";
+import type { WorkspaceTabDescriptor } from "../workspace-tabs-types";
+import { useSessionStore, type Agent } from "@/stores/session-store";
 import { PortalProvider } from "@gorhom/portal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React, { act, type ReactNode } from "react";
@@ -210,4 +215,131 @@ it("closes its menu when rebound to another workspace", async () => {
 
   await renderHeader({ paneTabs: PANE_TABS, workspace: NEXT_WORKSPACE });
   await expect.element(menu).toHaveAttribute("aria-expanded", "false");
+});
+
+function headerAgent(): Agent {
+  return {
+    serverId: WORKSPACE.serverId,
+    id: "a",
+    workspaceId: WORKSPACE.workspaceId,
+    provider: "codex",
+    status: "idle",
+    createdAt: new Date("2026-12-04T00:00:00.000Z"),
+    updatedAt: new Date("2026-12-04T00:00:00.000Z"),
+    lastUserMessageAt: null,
+    lastActivityAt: new Date("2026-12-04T00:00:00.000Z"),
+    capabilities: {
+      supportsStreaming: true,
+      supportsSessionPersistence: true,
+      supportsDynamicModes: true,
+      supportsMcpServers: true,
+      supportsReasoningStream: true,
+      supportsToolInvocations: true,
+    },
+    currentModeId: null,
+    availableModes: [],
+    pendingPermissions: [],
+    persistence: null,
+    title: "Review\n  release",
+    cwd: "/repo",
+    model: null,
+    parentAgentId: null,
+    labels: {},
+    archivedAt: null,
+    turn: { phase: "idle", cancellationRequestId: null },
+  };
+}
+
+it("uses the live conversation title and resets on a new tab without showing the previous name", async () => {
+  ensurePanelsRegistered();
+  const store = useSessionStore.getState();
+  const agent = headerAgent();
+  const sessionBefore = useSessionStore.getState();
+  store.initializeSession(WORKSPACE.serverId, null);
+  store.setAgents(WORKSPACE.serverId, new Map([[agent.id, agent]]));
+  async function renderTitle(tab: WorkspaceTabDescriptor) {
+    await act(async () =>
+      root.render(
+        <App layout={PHONE_WINDOW} workspace={WORKSPACE}>
+          <ConversationTitle tab={tab} />
+        </App>,
+      ),
+    );
+  }
+  try {
+    await renderTitle({
+      key: "x",
+      tabId: "x",
+      kind: "agent",
+      target: { kind: "agent", agentId: agent.id },
+    });
+    const title = page.getByTestId("workspace-header-title");
+    await expect.element(title).toHaveTextContent("Review release");
+    await act(async () =>
+      store.setAgents(
+        WORKSPACE.serverId,
+        new Map([[agent.id, { ...agent, title: "Updated title" }]]),
+      ),
+    );
+    await expect.element(title).toHaveTextContent("Updated title");
+    await renderTitle({ key: "x", tabId: "x", kind: "new_tab", target: { kind: "new_tab" } });
+    await expect.element(title).toHaveTextContent(i18n.t("controlCenter.newConversation"));
+    await renderTitle({ key: "x", tabId: "x", kind: "draft", target: draftTarget() });
+    await expect.element(title).toHaveTextContent(i18n.t("controlCenter.newConversation"));
+  } finally {
+    await act(async () => {
+      root.render(null);
+      useSessionStore.setState(sessionBefore, true);
+    });
+  }
+});
+
+function createSingleTabFixture() {
+  const splitRight = vi.fn();
+  const launch = vi.fn();
+  const singleTab = {
+    ...PANE_TABS,
+    actions: { ...PANE_TABS.actions, pane: { id: "p1", maximized: false, splitRight } },
+  };
+  const layout: WindowLayout = { ...WIDE_WINDOW, verticalBar: null, verticalBarEdge: "none" };
+  const launcher = {
+    showChanges: false,
+    showPullRequest: false,
+    showBrowser: false,
+    terminalDisabled: false,
+    launch,
+  };
+  return { layout, singleTab, launcher, launch, splitRight };
+}
+
+it("keeps the launcher, split and close actions accessible with a collapsed tab strip", async () => {
+  ensurePanelsRegistered();
+  await page.viewport(WIDE.width, WIDE.height);
+  const { layout, singleTab, launcher, launch, splitRight } = createSingleTabFixture();
+  await act(async () =>
+    root.render(
+      <App layout={layout} workspace={WORKSPACE}>
+        <NewTabLauncherProvider value={launcher}>
+          <WorkspaceHeader
+            fields={FIELDS}
+            activeTab={singleTab.tabs[0]!}
+            singleTab={singleTab}
+            liveTerminalIds={NO_TERMINAL_IDS}
+            explorerAction={null}
+            showWorkspaceSetup={false}
+            onOpenSetupTab={noop}
+          />
+        </NewTabLauncherProvider>
+      </App>,
+    ),
+  );
+  await expect.element(page.getByTestId("workspace-new-tab-button")).toBeVisible();
+  await act(async () => page.getByTestId("workspace-header-menu-trigger").click());
+  const menu = page.getByTestId("workspace-header-menu");
+  await expect.element(menu).toHaveTextContent(i18n.t("workspace.tabs.menu.close"));
+  await act(async () => menu.getByText(i18n.t("workspace.tabs.actions.splitRight")).click());
+  expect(splitRight).toHaveBeenCalledOnce();
+  await act(async () => page.getByTestId("workspace-new-tab-button").click());
+  await act(async () => page.getByTestId("workspace-new-tab-menu-agent").click());
+  expect(launch).toHaveBeenCalledWith({ kind: "agent" }, expect.objectContaining({ paneId: "p1" }));
 });

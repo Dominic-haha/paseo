@@ -35,7 +35,7 @@ interface CompactHeaderProps {
   inDesktopTitlebar?: boolean;
   /** Back button action. Defaults to navigating back. */
   onBack?: () => void;
-  title?: string;
+  title?: string | React.ReactElement;
   titleTestID?: string;
   /** A line under the title. */
   subtitle?: ReactNode;
@@ -126,6 +126,7 @@ function CompactHeaderTitle({
   if (loading) {
     return <View style={styles.titleSkeleton} />;
   }
+  if (typeof title === "object") return title;
   return (
     <>
       {title ? (

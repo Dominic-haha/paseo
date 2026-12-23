@@ -37,7 +37,7 @@ export interface WorkspaceBodyProps {
   switchDestination: SwitchDestination | null;
   hideCompactHeader: boolean;
   /** Headers the split panes draw. A single pane leaves them to the column above the body. */
-  renderMainHeader: () => ReactNode;
+  renderMainHeader: (singleTab?: WorkspaceCompactHeaderTabs) => ReactNode;
   renderCompactHeader: (paneTabs: WorkspaceCompactHeaderTabs | null) => ReactNode;
 }
 

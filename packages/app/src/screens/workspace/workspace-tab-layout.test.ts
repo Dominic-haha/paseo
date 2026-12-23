@@ -1,3 +1,5 @@
+import { hideConversationRail } from "./header/single-tab";
+import type { WorkspaceTabDescriptor } from "./workspace-tabs-types";
 import { buildDesktopFrameStyle } from "@/components/ui/combobox-frame-style";
 import { describe, expect, it } from "vitest";
 import { resolveWorkspaceTabChipBackdrop } from "@/screens/workspace/workspace-tab-chip-backdrop";
@@ -256,4 +258,43 @@ it("gives the tab switcher a readable popover width independent of its 16pt coun
     availableHeight: 600,
   }) as Array<{ minWidth?: number }>;
   expect(frame[0].minWidth).toBeGreaterThanOrEqual(320);
+});
+
+describe("Agent OS conversation rail", () => {
+  const chat: WorkspaceTabDescriptor = {
+    key: "a",
+    tabId: "a",
+    kind: "agent",
+    target: { kind: "agent", agentId: "a" },
+  };
+  const launcher: WorkspaceTabDescriptor = {
+    key: "l",
+    tabId: "l",
+    kind: "new_tab",
+    target: { kind: "new_tab" },
+  };
+  const draft: WorkspaceTabDescriptor = {
+    key: "d",
+    tabId: "d",
+    kind: "draft",
+    target: { kind: "draft", draftId: "d" },
+  };
+  const terminal: WorkspaceTabDescriptor = {
+    key: "t",
+    tabId: "t",
+    kind: "terminal",
+    target: { kind: "terminal", terminalId: "t" },
+  };
+  it("removes only a single conversation or launcher, restoring the rail with another tab", () => {
+    for (const tab of [chat, launcher, draft])
+      expect(hideConversationRail([tab], true, true)).toBe(true);
+    for (const other of [launcher, draft, terminal, { ...chat, key: "b", tabId: "b" }])
+      expect(hideConversationRail([chat, other], true, true)).toBe(false);
+    expect(hideConversationRail([terminal], true, true)).toBe(false);
+    expect(hideConversationRail([], true, true)).toBe(false);
+  });
+  it("keeps split pane controls and the standard Paseo layout", () => {
+    expect(hideConversationRail([chat], false, true)).toBe(false);
+    expect(hideConversationRail([chat], true, false)).toBe(false);
+  });
 });

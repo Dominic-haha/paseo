@@ -1,3 +1,6 @@
+import type { WorkspaceTabDescriptor } from "../workspace-tabs-types";
+import { isAgentOS } from "@/brand/mobile";
+import { ConversationTitle } from "./conversation-title";
 import { memo, useCallback, useMemo, type ReactNode } from "react";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { HostRefusalHeaderButton } from "@/hosts/host-refusal-sheet";
@@ -19,6 +22,7 @@ export interface WorkspaceCompactHeaderProps {
   headerVariant: "compact" | "full";
   isFocused: boolean;
   fields: WorkspaceHeaderFields;
+  activeTab?: WorkspaceTabDescriptor | null;
   /** The presented pane's tabs, or `null` above a split, whose panes keep their tab rails. */
   paneTabs: WorkspaceCompactHeaderTabs | null;
   liveTerminalIds: readonly string[];
@@ -38,6 +42,7 @@ export const WorkspaceCompactHeader = memo(function WorkspaceCompactHeader({
   headerVariant,
   isFocused,
   fields,
+  activeTab = null,
   paneTabs,
   liveTerminalIds,
   createTerminalDisabled,
@@ -69,6 +74,7 @@ export const WorkspaceCompactHeader = memo(function WorkspaceCompactHeader({
     [isFocused, isCompact],
   );
 
+  const conversation = useMemo(() => <ConversationTitle tab={activeTab} />, [activeTab]);
   const subtitle = useHeaderProjectRow(fields);
   const hostNotice = useMemo(() => <HostRefusalHeaderButton serverId={serverId} />, [serverId]);
   const tabSwitcher = useMemo(
@@ -132,9 +138,9 @@ export const WorkspaceCompactHeader = memo(function WorkspaceCompactHeader({
   return (
     <CompactWorkspaceHeader
       headerVariant={headerVariant}
-      isLoading={fields.isLoading}
-      title={fields.title}
-      subtitle={subtitle}
+      isLoading={!isAgentOS && fields.isLoading}
+      title={isAgentOS ? conversation : fields.title}
+      subtitle={isAgentOS ? null : subtitle}
       inDesktopTitlebar={inDesktopTitlebar}
       hostNotice={hostNotice}
       tabSwitcher={tabSwitcher}

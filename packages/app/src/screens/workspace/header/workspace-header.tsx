@@ -1,3 +1,7 @@
+import { isAgentOS } from "@/brand/mobile";
+import { ConversationTitle } from "./conversation-title";
+import type { WorkspaceCompactHeaderTabs } from "../adaptive-workspace-chrome";
+import { SingleTabNewButton, useSingleTabActions } from "./single-tab-controls";
 import { Fragment, memo, useMemo, type ReactNode } from "react";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { useIsCompactFormFactor } from "@/constants/layout";
@@ -22,6 +26,7 @@ const SIDEBAR_MENU_TOGGLE = <SidebarMenuToggle />;
 
 export interface WorkspaceHeaderProps {
   fields: WorkspaceHeaderFields;
+  singleTab?: WorkspaceCompactHeaderTabs;
   /** The focused pane's tab. Open in editor opens its file. */
   activeTab: WorkspaceTabDescriptor | null;
   liveTerminalIds: readonly string[];
@@ -33,6 +38,7 @@ export interface WorkspaceHeaderProps {
 /** The full header of the enclosing workspace. Focus mode hides it, except on compact. */
 export const WorkspaceHeader = memo(function WorkspaceHeader({
   fields,
+  singleTab,
   activeTab,
   liveTerminalIds,
   explorerAction,
@@ -53,19 +59,27 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
     onOpenSetupTab,
   });
   const scripts = useHeaderScripts(liveTerminalIds);
+  const conversation = useMemo(() => <ConversationTitle tab={activeTab} />, [activeTab]);
   const subtitle = useHeaderProjectRow(fields);
+  const tabActions = useSingleTabActions(singleTab);
   const menu = useMemo(
     () =>
       actionsInBar ? null : (
-        <WorkspaceHeaderMenuDesktop key={workspace.key} workspace={workspace} {...menuActions} />
+        <WorkspaceHeaderMenuDesktop
+          key={workspace.key}
+          workspace={workspace}
+          tabActions={tabActions}
+          {...menuActions}
+        />
       ),
-    [actionsInBar, workspace, menuActions],
+    [actionsInBar, workspace, menuActions, tabActions],
   );
   const trailing = useMemo(
     () => (
       // Its menus and pending actions belong to the workspace they were opened from.
       <Fragment key={workspace.key}>
         {actionsInBar ? null : <HostRefusalHeaderButton serverId={serverId} />}
+        {singleTab ? <SingleTabNewButton singleTab={singleTab} /> : null}
         <PluginHeaderButtons serverId={serverId} workspaceId={workspaceId} />
         {scripts.scripts.length > 0 ? <WorkspaceScriptsButton {...scripts} hideLabels /> : null}
         {workspaceDirectory ? (
@@ -89,6 +103,7 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
     ),
     [
       workspace.key,
+      singleTab,
       actionsInBar,
       serverId,
       workspaceId,
@@ -106,9 +121,9 @@ export const WorkspaceHeader = memo(function WorkspaceHeader({
 
   return (
     <WorkspaceHeaderBar
-      isLoading={fields.isLoading}
-      title={fields.title}
-      subtitle={subtitle}
+      isLoading={!isAgentOS && fields.isLoading}
+      title={isAgentOS ? conversation : fields.title}
+      subtitle={isAgentOS ? null : subtitle}
       leading={SIDEBAR_MENU_TOGGLE}
       menu={menu}
       trailing={trailing}

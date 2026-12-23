@@ -37,7 +37,7 @@ export interface SplitPanesProps {
   focusModeEnabled: boolean;
   compact: boolean;
   hideCompactHeader: boolean;
-  renderMainHeader: () => ReactNode;
+  renderMainHeader: (singleTab?: WorkspaceCompactHeaderTabs) => ReactNode;
   renderCompactHeader: (paneTabs: WorkspaceCompactHeaderTabs | null) => ReactNode;
 }
 

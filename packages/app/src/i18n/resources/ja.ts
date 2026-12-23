@@ -4,6 +4,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   controlCenter: {
+    newConversation: "新しいチャット",
     chats: "チャット",
     pending: "確認待ち",
     noPending: "確認待ちの項目はありません",

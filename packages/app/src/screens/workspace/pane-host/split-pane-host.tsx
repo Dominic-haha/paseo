@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { hideConversationRail } from "../header/single-tab";
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -37,7 +39,7 @@ export interface SplitPaneHostProps {
    */
   ownsWorkspaceHeader: boolean;
   /** The full workspace header: title, project row and workspace actions. */
-  renderMainHeader: () => ReactNode;
+  renderMainHeader: (singleTab?: WorkspaceCompactHeaderTabs) => ReactNode;
   /**
    * The compact workspace header. With one presented pane it carries that pane's tab switcher in
    * place of its tab rail; above a split it carries workspace controls only.
@@ -184,54 +186,56 @@ export function SplitPaneHost({
     ownsKeyboardShortcuts: isFocused && isWorkspaceFocused,
     paneId,
   });
+  const hideRail = hideConversationRail(
+    paneTabs,
+    ownsWorkspaceHeader && !focusModeEnabled,
+    isAgentOS,
+  );
+  const headerTabs = useMemo(
+    () => ({
+      tabs: paneTabs,
+      activeTabKey: activeTabDescriptor?.key ?? "",
+      actions: compactHeaderActions,
+    }),
+    [paneTabs, activeTabDescriptor?.key, compactHeaderActions],
+  );
   const compactHeader = useMemo(
-    () =>
-      ownsWorkspaceHeader
-        ? renderCompactHeader({
-            tabs: paneTabs,
-            activeTabKey: activeTabDescriptor?.key ?? "",
-            actions: compactHeaderActions,
-          })
-        : null,
-    [
-      ownsWorkspaceHeader,
-      renderCompactHeader,
-      paneTabs,
-      activeTabDescriptor?.key,
-      compactHeaderActions,
-    ],
+    () => (ownsWorkspaceHeader ? renderCompactHeader(headerTabs) : null),
+    [ownsWorkspaceHeader, renderCompactHeader, headerTabs],
   );
   return (
     <RenderProfile id={`SplitPaneView:${paneId}`}>
       <WorkspacePaneSurface ref={paneRef} collapsable={false} testID={`workspace-pane-${paneId}`}>
         {compact && hideCompactHeader ? null : (
           <AdaptiveWorkspaceChrome compactHeader={compactHeader}>
-            {ownsWorkspaceHeader ? renderMainHeader() : null}
-            <WindowChromeRegion corners={focusModeEnabled ? "both" : "none"}>
-              <TitlebarDragSurface style={styles.paneTabsDragSurface}>
-                <WindowChromeSafeArea placement="inline" style={styles.paneTabs}>
-                  <WorkspaceTabs
-                    paneId={paneId}
-                    isFocused={isFocused && isWorkspaceFocused}
-                    tabs={paneTabs}
-                    activeTabId={activeTabDescriptor?.tabId ?? null}
-                    externalDndContext
-                    activeDragTabId={activeDragTabId}
-                    tabDropPreviewIndex={
-                      tabDropPreview?.paneId === paneId ? tabDropPreview.indicatorIndex : null
-                    }
-                    showPaneSplitActions={!focusModeEnabled}
-                    showPaneMaximizeAction={canMaximize && !focusModeEnabled}
-                    paneMaximized={maximized}
-                    onTogglePaneMaximized={handleToggleMaximized}
-                    onSplitRight={handleSplitRight}
-                    onSplitDown={handleSplitDown}
-                    focusModeEnabled={focusModeEnabled}
-                    availableWidth={availableWidth}
-                  />
-                </WindowChromeSafeArea>
-              </TitlebarDragSurface>
-            </WindowChromeRegion>
+            {ownsWorkspaceHeader ? renderMainHeader(hideRail ? headerTabs : undefined) : null}
+            {hideRail ? null : (
+              <WindowChromeRegion corners={focusModeEnabled ? "both" : "none"}>
+                <TitlebarDragSurface style={styles.paneTabsDragSurface}>
+                  <WindowChromeSafeArea placement="inline" style={styles.paneTabs}>
+                    <WorkspaceTabs
+                      paneId={paneId}
+                      isFocused={isFocused && isWorkspaceFocused}
+                      tabs={paneTabs}
+                      activeTabId={activeTabDescriptor?.tabId ?? null}
+                      externalDndContext
+                      activeDragTabId={activeDragTabId}
+                      tabDropPreviewIndex={
+                        tabDropPreview?.paneId === paneId ? tabDropPreview.indicatorIndex : null
+                      }
+                      showPaneSplitActions={!focusModeEnabled}
+                      showPaneMaximizeAction={canMaximize && !focusModeEnabled}
+                      paneMaximized={maximized}
+                      onTogglePaneMaximized={handleToggleMaximized}
+                      onSplitRight={handleSplitRight}
+                      onSplitDown={handleSplitDown}
+                      focusModeEnabled={focusModeEnabled}
+                      availableWidth={availableWidth}
+                    />
+                  </WindowChromeSafeArea>
+                </TitlebarDragSurface>
+              </WindowChromeRegion>
+            )}
           </AdaptiveWorkspaceChrome>
         )}
 

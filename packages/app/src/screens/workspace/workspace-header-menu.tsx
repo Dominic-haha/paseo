@@ -92,6 +92,7 @@ const COMPACT_HEADER_BUTTON_HIT_SLOP = { top: 8, bottom: 8 } as const;
  * from the same callbacks, so the two surfaces can't drift.
  */
 export interface WorkspaceHeaderWorkspaceActions {
+  workspaceLabel?: string;
   currentBranchName: string | null;
   showWorkspaceSetup: boolean;
   importAgentDisabled: boolean;
@@ -110,6 +111,7 @@ interface WorkspaceHeaderWorkspaceActionItemsProps extends WorkspaceHeaderWorksp
 }
 
 function WorkspaceHeaderWorkspaceActionItems({
+  workspaceLabel,
   currentBranchName,
   showWorkspaceSetup,
   importAgentDisabled,
@@ -124,6 +126,11 @@ function WorkspaceHeaderWorkspaceActionItems({
   const { t } = useTranslation();
   return (
     <>
+      {workspaceLabel ? (
+        <DropdownMenuLabel>
+          {t("workspace.tabs.fallback.workspace")} · {workspaceLabel}
+        </DropdownMenuLabel>
+      ) : null}
       <DropdownMenuItem
         testID="workspace-header-copy-path"
         leading={MENU_COPY_ICON}
@@ -180,14 +187,16 @@ function workspaceHeaderMenuButtonStyle({
 }
 
 /**
- * Wide layouts make tabs from the tab strip's `+` menu, so this one carries workspace actions only.
+ * When the tab strip is hidden, its active tab actions appear above the workspace actions.
  */
 export interface WorkspaceHeaderMenuDesktopProps extends WorkspaceHeaderWorkspaceActions {
+  tabActions?: ReactElement;
   workspace: WorkspaceRef;
 }
 
 export function WorkspaceHeaderMenuDesktop({
   workspace,
+  tabActions,
   ...workspaceActions
 }: WorkspaceHeaderMenuDesktopProps) {
   const { t } = useTranslation();
@@ -208,6 +217,7 @@ export function WorkspaceHeaderMenuDesktop({
         testID="workspace-header-menu"
         pages={archivedAgents.pages}
       >
+        {tabActions}
         <WorkspaceHeaderWorkspaceActionItems
           {...workspaceActions}
           archivedAgentsTrigger={archivedAgents.trigger}

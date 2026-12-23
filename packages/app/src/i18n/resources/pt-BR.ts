@@ -4,6 +4,7 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
   controlCenter: {
+    newConversation: "Nova conversa",
     chats: "Conversas",
     pending: "Pendentes",
     noPending: "Nenhuma solicitação pendente",

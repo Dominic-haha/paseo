@@ -7,7 +7,7 @@ import { useIsCompactFormFactor } from "@/constants/layout";
 
 export interface WorkspaceHeaderBarProps {
   isLoading: boolean;
-  title: string;
+  title: string | React.ReactElement;
   /** Sits beside the title, or under it on compact. Hidden while loading. */
   subtitle: ReactNode;
   /** Before the title. */
@@ -48,7 +48,11 @@ export function WorkspaceHeaderBar({
             </View>
           ) : (
             <View style={textGroupStyle}>
-              <ScreenTitle testID="workspace-header-title">{title}</ScreenTitle>
+              {typeof title === "string" ? (
+                <ScreenTitle testID="workspace-header-title">{title}</ScreenTitle>
+              ) : (
+                title
+              )}
               {subtitle}
             </View>
           )}

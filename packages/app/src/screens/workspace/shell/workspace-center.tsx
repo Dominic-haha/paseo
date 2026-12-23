@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { hideConversationRail } from "../header/single-tab";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { supportsStreamTopOverlay } from "@/agent-stream/top-overlay";
 import { useComposerTabFullscreen } from "@/composer/editing-session";
@@ -102,8 +104,9 @@ export function WorkspaceCenter({
   );
 
   const renderMainHeader = useCallback(
-    () => (
+    (singleTab?: WorkspaceCompactHeaderTabs) => (
       <WorkspaceHeader
+        singleTab={singleTab}
         fields={headerFields}
         activeTab={activeTabDescriptor}
         liveTerminalIds={liveTerminalIds}
@@ -127,6 +130,7 @@ export function WorkspaceCenter({
       headerVariant: "compact" | "full" = "compact",
     ) => (
       <WorkspaceCompactHeader
+        activeTab={activeTabDescriptor}
         headerVariant={headerVariant}
         isFocused={isFocused}
         fields={headerFields}
@@ -142,6 +146,7 @@ export function WorkspaceCenter({
     ),
     [
       isFocused,
+      activeTabDescriptor,
       headerFields,
       liveTerminalIds,
       isTerminalCreateActive,
@@ -187,12 +192,17 @@ export function WorkspaceCenter({
   const header = useMemo(() => {
     if (chromeState.headerMode === "none") return null;
     if (chromeState.headerMode === "compact") return compactHeaderLayout.header;
+    const hideRail = hideConversationRail(
+      tabs,
+      shouldRenderDesktopPaneFallback && !desktopFocusModeEnabled,
+      isAgentOS,
+    );
     return (
       <AdaptiveWorkspaceChrome compactHeader={compactHeader}>
         {renderCompactHeader(focusedPaneHeaderTabs, "full")}
-        {renderMainHeader()}
+        {renderMainHeader(hideRail ? focusedPaneHeaderTabs : undefined)}
 
-        {shouldRenderDesktopPaneFallback ? (
+        {shouldRenderDesktopPaneFallback && !hideRail ? (
           <WorkspaceTabs
             key={workspaceKey}
             paneId={focusedPaneId}
