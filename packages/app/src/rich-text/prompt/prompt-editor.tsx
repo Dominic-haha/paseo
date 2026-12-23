@@ -199,6 +199,7 @@ export function PromptEditor(props: PromptEditorProps): ReactElement {
           textAlignVertical: "top" as const,
         })}
         multiline
+        disableFullscreenUI={Platform.OS === "android"}
         submitBehavior={reserveEnter ? "submit" : undefined}
         scrollEnabled
         editable={editable}
