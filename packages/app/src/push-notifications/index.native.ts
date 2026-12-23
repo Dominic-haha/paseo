@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import { isFdroidBuild } from "@/constants/build-profile";
+import { isFdroidBuild, isIosPersonalTeam } from "@/constants/build-profile";
 import { resolveSupportsPushNotifications } from "./internal/capability";
 import { revokeSubscription, startSubscription } from "./internal/subscriptions";
 import type { RevokePushNotificationsInput, StartPushNotificationsInput } from "./internal/types";
@@ -7,9 +7,11 @@ import type { RevokePushNotificationsInput, StartPushNotificationsInput } from "
 export const supportsPushNotifications = resolveSupportsPushNotifications(
   Platform.OS,
   isFdroidBuild,
+  isIosPersonalTeam,
 );
 
 export function startPushNotifications(input: StartPushNotificationsInput): () => void {
+  if (!supportsPushNotifications) return () => undefined;
   return startSubscription(input);
 }
 

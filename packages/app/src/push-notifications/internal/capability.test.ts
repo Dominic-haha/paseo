@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { resolveSupportsPushNotifications } from "./capability";
 
 describe("resolveSupportsPushNotifications", () => {
+  it("keeps APNs off for personal iPhone builds only", () => {
+    expect(resolveSupportsPushNotifications("ios", false, true)).toBe(false);
+    expect(resolveSupportsPushNotifications("android", false, true)).toBe(true);
+  });
+
   it("enables push notifications only for non-F-Droid iOS and Android builds", () => {
     expect(resolveSupportsPushNotifications("ios", false)).toBe(true);
     expect(resolveSupportsPushNotifications("android", false)).toBe(true);

@@ -79,7 +79,14 @@ Additional checks used isolated native sessions and the daemon client protocol o
 - Antigravity discovery and import passed. Continuation still needs quota. Muse still needs an authenticated provider.
 - These checks exercise the session adapters, not installation of new providers on every host. Only installed and enabled providers with accessible history appear on a paired device. No simultaneous editing was tested.
 
-For an isolated iPhone and iPad preview, set only `MOODYTIGER_IOS_VERSION=0.22.8` and `APP_VARIANT=production` in the app build environment. From `packages/app`, run `npx expo prebuild --platform ios --no-install` and `npx expo export --platform ios`. Native project generation and Hermes export passed. Use Xcode, CocoaPods and a provisioned signing team for a device build. Confirm local network pairing, camera and microphone prompts in Chinese, keyboard dismissal, safe areas and rotation before distributing an IPA.
+For an isolated iPhone and iPad preview, use a dedicated build tree and [stage the artwork](../android.md#moodytiger-phone-and-tablet-previews). Set `MOODYTIGER_IOS_VERSION=0.22.9` and `APP_VARIANT=production` for prebuild and bundling. Leave `MOODYTIGER_ANDROID_VERSION` unset. Confirm local network pairing, Chinese camera and microphone prompts, keyboard dismissal, safe areas and rotation on a device.
+
+#### Personal Team device tests
+
+1. In the dedicated build tree, additionally export `MOODYTIGER_IOS_PERSONAL_TEAM=1` before running `npx expo prebuild --platform ios --no-install` from `packages/app`. This opt-in removes the APNs entitlement and skips remote token registration. Verify that `ios/MoodyTiger/MoodyTiger.entitlements` contains no `aps-environment`. Leave the flag unset for a developer program build with push.
+2. Install Xcode with iOS platform support and CocoaPods. From `ios`, run `pod install` and open `MoodyTiger.xcworkspace`. Sign in to Xcode with the testing account and select its Personal Team for the MoodyTiger target under Signing & Capabilities with automatic signing. Keep account and device identifiers local.
+3. Pair and unlock the iPhone and enable Developer Mode. From `packages/app`, run `bash scripts/install-ios-personal.sh`. It builds a self-contained Release app, checks its signature, installs it and requests launch. Set `IPHONE_UDID` only to disambiguate multiple devices. You can supply `IOS_TEAM_ID` instead of saving the team selection in Xcode.
+4. Repeat step 3 when the [personal provisioning profile expires](https://developer.apple.com/help/account/basics/about-your-developer-account/). Keep the bundle ID and team unchanged when reinstalling. A Personal Team build stays local to the registered device.
 
 ## Android preview updates
 

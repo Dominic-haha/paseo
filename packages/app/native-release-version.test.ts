@@ -15,6 +15,7 @@ const MANAGED_ENV_KEYS = [
   "APP_VARIANT",
   "MOODYTIGER_ANDROID_VERSION",
   "MOODYTIGER_IOS_VERSION",
+  "MOODYTIGER_IOS_PERSONAL_TEAM",
   "PASEO_FDROID_BUILD",
   "PASEO_IOS_NIGHTLY",
   "PASEO_ANDROID_NIGHTLY",
@@ -287,4 +288,29 @@ it("keeps the iPhone and iPad preview separate from APK distribution", () => {
   expect(preview.android.permissions).not.toContain("android.permission.REQUEST_INSTALL_PACKAGES");
   withEnv({ MOODYTIGER_ANDROID_VERSION: "0.22.8" });
   expect(() => loadAppConfig()).toThrow(/one MoodyTiger/);
+});
+
+it("limits Personal Team signing to the local iOS preview", () => {
+  withEnv({
+    MOODYTIGER_IOS_PERSONAL_TEAM: "1",
+    MOODYTIGER_IOS_VERSION: "0.22.9",
+    APP_VARIANT: "production",
+  });
+  const preview = loadAppConfig();
+  const plugin = require("./plugins/with-ios-personal-team");
+  const notifications = preview.plugins.findIndex(
+    (item: unknown) => Array.isArray(item) && item[0] === "expo-notifications",
+  );
+  expect(preview.plugins).toContain(plugin);
+  expect(preview.plugins.indexOf(plugin)).toBeLessThan(notifications);
+  expect(preview.extra.iosPersonalTeam).toBe(true);
+  withEnv({ MOODYTIGER_IOS_PERSONAL_TEAM: undefined });
+  expect(loadAppConfig().plugins).not.toContain(plugin);
+  withEnv({
+    MOODYTIGER_IOS_PERSONAL_TEAM: "1",
+    MOODYTIGER_IOS_VERSION: undefined,
+    MOODYTIGER_ANDROID_VERSION: "0.22.9",
+  });
+  expect(loadAppConfig().plugins).not.toContain(plugin);
+  expect(loadAppConfig().extra.iosPersonalTeam).toBeUndefined();
 });

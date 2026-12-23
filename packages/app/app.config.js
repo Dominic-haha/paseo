@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const withIosPersonalTeam = require("./plugins/with-ios-personal-team");
 const mobileArt = require("./plugins/agent-os-art.cjs");
 const pkg = require("./package.json");
 const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
@@ -162,15 +163,19 @@ function resolveDistribution({
     variant,
     version: preview ?? version,
     iosPreview: Boolean(iosPreview),
+    iosPersonalTeam: Boolean(iosPreview) && process.env.MOODYTIGER_IOS_PERSONAL_TEAM === "1",
     permissions: androidPreview
       ? [...permissions, "android.permission.REQUEST_INSTALL_PACKAGES"]
       : permissions,
   };
 }
 
-function resolveNotifications(profile, variant) {
-  if (!mobileArt.hasArtwork(variant)) return profile.notificationPlugins;
-  return [["expo-notifications", { icon: mobileArt.mask, color: "#F37434" }]];
+function resolveNotifications(profile, variant, iosPersonalTeam) {
+  const notifications = mobileArt.hasArtwork(variant)
+    ? [["expo-notifications", { icon: mobileArt.mask, color: "#F37434" }]]
+    : profile.notificationPlugins;
+  // Entitlements mods run in reverse order. Remove APNs after expo-notifications adds it.
+  return iosPersonalTeam ? [withIosPersonalTeam, ...notifications] : notifications;
 }
 
 function resolveIosConfig(variant, appConfigVersion, iosPreview) {
@@ -216,7 +221,7 @@ module.exports = ({ config } = {}) => {
 
   const iosPreviewVersion = readTrimmedEnv("MOODYTIGER_IOS_VERSION");
   const buildProfile = resolveBuildProfile(isFdroidBuild, Boolean(iosPreviewVersion));
-  const { variant, version, permissions, iosPreview } = resolveDistribution({
+  const { variant, version, permissions, iosPreview, iosPersonalTeam } = resolveDistribution({
     appVariant,
     isFdroidBuild,
     isMobileNightly,
@@ -276,7 +281,7 @@ module.exports = ({ config } = {}) => {
       ["expo-splash-screen", mobileArt.splash(variant)],
       withAndroidSplashWindowBackground,
       withAndroidTransparentNavigationBar,
-      ...resolveNotifications(buildProfile, variant),
+      ...resolveNotifications(buildProfile, variant, iosPersonalTeam),
       iosPreview
         ? ["expo-audio", { microphonePermission: "录制并发送语音指令给当前智能体。" }]
         : "expo-audio",
@@ -310,6 +315,7 @@ module.exports = ({ config } = {}) => {
       autolinkingModuleResolution: true,
     },
     extra: {
+      ...(iosPersonalTeam ? { iosPersonalTeam: true } : {}),
       agentOS: variant.packageId === "com.moodytiger.agentos.preview",
       fdroidBuild: isFdroidBuild,
       profileBuild: isProfileBuild,
