@@ -3497,6 +3497,12 @@ export const fr: TranslationResources = {
       },
       updates: {
         label: "Mises à jour de l’application",
+        androidCheck: "Rechercher des mises à jour",
+        allowInstall:
+          "Autorisez les installations depuis cette application dans Android, puis relancez l’installation.",
+        checkFailed: "Vérification impossible. Réessayez plus tard.",
+        downloadFailed: "Échec du téléchargement ou de la vérification. Réessayez.",
+        installFailed: "Installation impossible. Vérifiez les autorisations.",
         readyToInstall: "Prête à installer : {{version}}",
         downloadTitle: "Télécharger la mise à jour de l’app de bureau",
         downloadMessage: "La mise à jour de Paseo sera téléchargée et installée sur cet ordinateur",

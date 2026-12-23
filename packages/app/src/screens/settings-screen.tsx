@@ -95,6 +95,7 @@ import { getExternalProtocolApprovalsHandle } from "@/external-protocol";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
 import { isElectronRuntime } from "@/desktop/host";
 import { useDesktopSettings, type DesktopUpdateMode } from "@/desktop/settings/desktop-settings";
+import { AndroidUpdateRow } from "@/android-updates/row";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
 import {
   buildNightlyChangesUrl,
@@ -602,6 +603,7 @@ function AboutSection({
           <SettingsRow label={t("settings.about.appVersion")} hint={appVersionHint}>
             <Text style={styles.aboutValue}>{appVersionText}</Text>
           </SettingsRow>
+          <AndroidUpdateRow />
           <WhatsNewRow />
           {isDesktopApp ? <DesktopAppUpdateRow /> : null}
         </SettingsCard>

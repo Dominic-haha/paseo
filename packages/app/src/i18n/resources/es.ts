@@ -3430,6 +3430,11 @@ export const es: TranslationResources = {
       },
       updates: {
         label: "Actualizaciones de aplicaciones",
+        androidCheck: "Buscar actualizaciones",
+        allowInstall: "Permite instalar desde esta aplicación en Android y vuelve a instalar.",
+        checkFailed: "No se pudieron buscar actualizaciones. Inténtalo más tarde.",
+        downloadFailed: "Error de descarga o verificación. Vuelve a descargar.",
+        installFailed: "No se pudo abrir el instalador. Revisa los permisos.",
         readyToInstall: "Listo para instalar:{{version}}",
         downloadTitle: "Descargar actualización de escritorio",
         downloadMessage: "Esto descarga e instala la actualización de Paseo en esta computadora.",

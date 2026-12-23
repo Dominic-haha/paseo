@@ -203,6 +203,18 @@ PASEO_PROFILE_BUILD=1 npm run android:production
 Those markers emit only while a system trace records `sh.paseo` (`perfetto -a sh.paseo ...`);
 they do not produce Downloads files.
 
+### MoodyTiger tablet previews
+
+The standalone ARM64 build uses `com.moodytiger.agentos.preview`. Only that variant requests install permission. Leave `MOODYTIGER_ANDROID_VERSION` unset for production, F-Droid and Nightly builds.
+
+1. Set `MOODYTIGER_ANDROID_VERSION` to a stable three-part version such as `0.22.4`. Use the version code from the generated Android project. It must increase on every release.
+2. Build the app dependencies and run `npx expo prebuild --platform android --no-install` from `packages/app`. In its `android` directory build `:app:assembleRelease -PreactNativeArchitectures=arm64-v8a` with the Gradle wrapper. Regenerate the embedded JS bundle when changing the version.
+3. Sign the APK using the original private preview key outside the repository. Check the certificate against the previous release with `apksigner verify --print-certs`. Verify the application ID and version code with `aapt dump badging`. Never publish a debug-signed APK, a key or its password.
+4. Publish a GitHub **prerelease** in `Dominic-haha/paseo` targeting the tested commit. Use the tag `mt-pad-<versionCode>`, title `MoodyTiger Agent OS <version>` and file `MoodyTiger-Agent-OS-<versionCode>-arm64.apk`. Check the public asset digest against the local SHA-256 before announcing the release. Publish a higher version for fixes. Do not replace an existing build.
+5. From the preceding build, open Settings → About and verify the update, the Android confirmation prompt, retained pairing and the up-to-date result after relaunch.
+
+The client checks the latest 100 public releases. It only considers non-draft preview tags and uses GitHub’s SHA-256 asset digest. The installer verifies the archive's package, newer version code and signing certificates against the running application. A network or metadata error should be retried after checking access to GitHub and its release asset hosts.
+
 ## Running on an emulator against a worktree daemon
 
 `npm run android` builds and installs the dev client, but two connections have to reach your Mac from inside the emulator — Metro (the JS bundle) and the Paseo daemon — and **the emulator does not share the host's loopback**: `localhost` inside the emulator is the emulator itself. Reach the host at `10.0.2.2` (the standard AVD's host alias) for both:

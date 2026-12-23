@@ -124,6 +124,41 @@ function resolveVariant(appVariant, isAndroidNightly) {
   return variants[appVariant] ?? variants.production;
 }
 
+function resolveDistribution({
+  appVariant,
+  isFdroidBuild,
+  isMobileNightly,
+  isAndroidNightly,
+  version,
+  permissions,
+}) {
+  const preview = readTrimmedEnv("MOODYTIGER_ANDROID_VERSION");
+  if (
+    preview &&
+    (isFdroidBuild ||
+      isMobileNightly ||
+      appVariant !== "production" ||
+      !/^\d+\.\d+\.\d+$/.test(preview))
+  ) {
+    throw new Error(
+      "MOODYTIGER_ANDROID_VERSION requires a standalone Android preview with an X.Y.Z version",
+    );
+  }
+  const variant = preview
+    ? {
+        name: "MoodyTiger 测试版",
+        packageId: "com.moodytiger.agentos.preview",
+      }
+    : resolveVariant(appVariant, isAndroidNightly);
+  return {
+    variant,
+    version: preview ?? version,
+    permissions: preview
+      ? [...permissions, "android.permission.REQUEST_INSTALL_PACKAGES"]
+      : permissions,
+  };
+}
+
 module.exports = ({ config } = {}) => {
   const appVariant = process.env.APP_VARIANT ?? "production";
   const isFdroidBuild = process.env.PASEO_FDROID_BUILD === "1";
@@ -139,8 +174,15 @@ module.exports = ({ config } = {}) => {
   const nightlyCommit = readTrimmedEnv("PASEO_NIGHTLY_COMMIT");
 
   const buildProfile = resolveBuildProfile(isFdroidBuild);
-  const variant = resolveVariant(appVariant, isAndroidNightly);
-  const appConfigVersion = getAppConfigVersion(nightlyVersionInput, {
+  const { variant, version, permissions } = resolveDistribution({
+    appVariant,
+    isFdroidBuild,
+    isMobileNightly,
+    isAndroidNightly,
+    version: nightlyVersionInput,
+    permissions: buildProfile.androidPermissions,
+  });
+  const appConfigVersion = getAppConfigVersion(version, {
     iosNightly: isIosNightly,
     androidNightly: isAndroidNightly,
   });
@@ -180,7 +222,7 @@ module.exports = ({ config } = {}) => {
       softwareKeyboardLayoutMode: "resize",
       // Allow HTTP connections for local network hosts (required for release builds)
       usesCleartextTraffic: true,
-      permissions: buildProfile.androidPermissions,
+      permissions,
       package: variant.packageId,
       ...(appConfigVersion.native?.androidVersionCode != null
         ? { versionCode: appConfigVersion.native.androidVersionCode }

@@ -3427,6 +3427,11 @@ export const ar: TranslationResources = {
       },
       updates: {
         label: "تحديثات التطبيق",
+        androidCheck: "التحقق من التحديثات",
+        allowInstall: "اسمح بالتثبيت من هذا التطبيق في إعدادات Android، ثم ارجع وأعد التثبيت.",
+        checkFailed: "تعذّر التحقق من التحديثات. حاول لاحقًا.",
+        downloadFailed: "فشل التنزيل أو التحقق. أعد التنزيل.",
+        installFailed: "تعذّر فتح أداة التثبيت. تحقق من الأذونات.",
         readyToInstall: "جاهز للتثبيت:{{version}}",
         downloadTitle: "تنزيل تحديث سطح المكتب",
         downloadMessage: "سيؤدي هذا إلى تنزيل تحديث Paseo وتثبيته على هذا الكمبيوتر",

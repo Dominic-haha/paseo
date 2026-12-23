@@ -13,6 +13,7 @@ const {
 
 const MANAGED_ENV_KEYS = [
   "APP_VARIANT",
+  "MOODYTIGER_ANDROID_VERSION",
   "PASEO_FDROID_BUILD",
   "PASEO_IOS_NIGHTLY",
   "PASEO_ANDROID_NIGHTLY",
@@ -256,4 +257,18 @@ describe("native release version", () => {
       PASEO_ANDROID_NIGHTLY: "1",
     });
   });
+});
+
+it("only allows sideloaded tablet previews to request APK installs", () => {
+  const permission = "android.permission.REQUEST_INSTALL_PACKAGES";
+  withEnv({ MOODYTIGER_ANDROID_VERSION: "0.22.4", APP_VARIANT: "production" });
+  const preview = loadAppConfig();
+  expect(preview.android.package).toBe("com.moodytiger.agentos.preview");
+  expect(preview.android.versionCode).toBe(22004);
+  expect(preview.android.permissions).toContain(permission);
+  expect(preview.android.googleServicesFile).toBeUndefined();
+  withEnv({ MOODYTIGER_ANDROID_VERSION: undefined });
+  expect(loadAppConfig().android.permissions).not.toContain(permission);
+  withEnv({ PASEO_FDROID_BUILD: "1", MOODYTIGER_ANDROID_VERSION: "0.22.4" });
+  expect(() => loadAppConfig()).toThrow();
 });

@@ -1,6 +1,6 @@
 # MoodyTiger Agent OS — Development Tracker
 
-Last updated 2026-12-22. [Product plan and release criteria](./PROJECT_PLAN.md)
+Last updated 2026-12-23. [Product plan and release criteria](./PROJECT_PLAN.md)
 
 ## Current milestone
 
@@ -11,7 +11,7 @@ Last updated 2026-12-22. [Product plan and release criteria](./PROJECT_PLAN.md)
 | M2 Android tablet       | Emulator verified           | Tested landscape, portrait, independent drafts and keyboard dismissal on an Android 15 ARM64 tablet emulator. Physical tablet acceptance remains open.                              |
 | M3 Remote workflow      | Pending device QA           | The same host timeline serves both clients. Check provider imports, relay, approvals and recovery on separate networks.                                                             |
 | M4 Multi-agent view     | Split view implemented      | Pin up to four existing conversations. Task aggregation remains open.                                                                                                               |
-| M5–M6                   | In progress                 | Local signed ARM64 preview. Desktop packaging and release QA remain open.                                                                                                           |
+| M5–M6                   | In progress                 | ARM64 previews support updates from GitHub prereleases. Desktop packaging and physical tablet QA remain open.                                                                       |
 
 ## Integration map
 
@@ -49,6 +49,12 @@ From New workspace, open Agent command center. Choose Import session for an exis
 The desktop and tablet must use the same host and agent. A provider can list recent sessions only if its adapter and local profile expose them. The dashboard refresh reads the shared timeline. Reloading an agent can interrupt a turn, so it is never part of automatic sync.
 
 On a 2560 × 1600 emulator connected to an isolated daemon, the Codex, Claude and OpenCode test adapters received distinct messages after rotation. An independent client read each timeline and sent a second message back to the matching pane. Test adapters do not establish provider account access or external history support.
+
+## Android preview updates
+
+Install the first update-capable APK over the previous preview. In Settings → About, choose Check for updates, then Download. If Android asks for permission to install from this app, allow it, return and choose Install update again. The Android installer asks for confirmation. Cancelling keeps the downloaded APK available.
+
+For maintainers, use the [Android preview release instructions](../android.md#moodytiger-tablet-previews). Keep the signing key private and backed up. Losing it prevents in-place upgrades.
 
 ## Next acceptance run
 

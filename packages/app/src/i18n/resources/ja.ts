@@ -3391,6 +3391,12 @@ export const ja: TranslationResources = {
       },
       updates: {
         label: "アプリの更新",
+        androidCheck: "更新を確認",
+        allowInstall:
+          "設定でこのアプリからのインストールを許可し、戻って再度インストールしてください。",
+        checkFailed: "更新を確認できません。後で再試行してください。",
+        downloadFailed: "ダウンロードまたは検証に失敗しました。もう一度お試しください。",
+        installFailed: "インストーラーを開けません。権限を確認してください。",
         readyToInstall: "インストール準備完了: {{version}}",
         downloadTitle: "デスクトップの更新をダウンロード",
         downloadMessage: "このコンピューターにPaseoの更新をダウンロードしてインストールします",

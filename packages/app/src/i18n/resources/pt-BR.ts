@@ -3411,6 +3411,11 @@ export const ptBR: TranslationResources = {
       },
       updates: {
         label: "Atualizações do app",
+        androidCheck: "Buscar atualizações",
+        allowInstall: "Permita instalações deste aplicativo no Android e volte para instalar.",
+        checkFailed: "Não foi possível verificar atualizações. Tente novamente mais tarde.",
+        downloadFailed: "Falha no download ou na verificação. Baixe novamente.",
+        installFailed: "Não foi possível abrir o instalador. Confira as permissões.",
         readyToInstall: "Pronta para instalar: {{version}}",
         downloadTitle: "Baixar atualização desktop",
         downloadMessage: "Isso baixa e instala a atualização do Paseo neste computador",

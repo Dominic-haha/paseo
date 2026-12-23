@@ -3516,6 +3516,12 @@ export const en = {
       },
       updates: {
         label: "App updates",
+        androidCheck: "Check for updates",
+        allowInstall:
+          "Allow installs from this app in Android settings, then return and tap Install update.",
+        checkFailed: "Could not check for updates. Check your connection or try again later.",
+        downloadFailed: "Download or verification failed. Download again.",
+        installFailed: "Could not open the installer. Download again or check permissions.",
         readyToInstall: "Ready to install: {{version}}",
         downloadTitle: "Download desktop update",
         downloadMessage: "This downloads and installs the Paseo update on this computer",

@@ -8,7 +8,7 @@ export interface AppVersionSource {
   expoConfig?: {
     version?: unknown;
     ios?: { buildNumber?: unknown } | null;
-    android?: { versionCode?: unknown } | null;
+    android?: { versionCode?: unknown; package?: unknown } | null;
     extra?: Record<string, unknown> | null;
   } | null;
   manifest?: { version?: unknown } | null;
@@ -50,6 +50,12 @@ export function resolveAppVersion(source: AppVersionSource = getDefaultSource())
     return nightlyVersion;
   }
 
+  if (
+    source.platformOs === "android" &&
+    source.expoConfig?.android?.package === "com.moodytiger.agentos.preview"
+  ) {
+    return toVersionOrNull(source.expoConfig.version);
+  }
   const packageVersion = toVersionOrNull(source.packageVersion);
   if (packageVersion) {
     return packageVersion;

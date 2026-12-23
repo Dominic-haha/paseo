@@ -3438,6 +3438,11 @@ export const ko: TranslationResources = {
       },
       updates: {
         label: "앱 업데이트",
+        androidCheck: "업데이트 확인",
+        allowInstall: "설정에서 이 앱의 설치를 허용한 후 돌아와 다시 설치하세요.",
+        checkFailed: "업데이트를 확인할 수 없습니다. 나중에 다시 시도하세요.",
+        downloadFailed: "다운로드 또는 검증에 실패했습니다. 다시 다운로드하세요.",
+        installFailed: "설치 프로그램을 열 수 없습니다. 권한을 확인하세요.",
         readyToInstall: "설치 준비됨: {{version}}",
         downloadTitle: "데스크톱 업데이트 다운로드",
         downloadMessage: "이 컴퓨터에 Paseo 업데이트를 다운로드하고 설치합니다",

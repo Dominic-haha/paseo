@@ -83,3 +83,13 @@ describe("app-version", () => {
     ).toBeNull();
   });
 });
+
+it("shows the installed Android preview version instead of the upstream package version", () => {
+  expect(
+    resolveAppVersion({
+      packageVersion: "0.22.2",
+      platformOs: "android",
+      expoConfig: { version: "0.22.4", android: { package: "com.moodytiger.agentos.preview" } },
+    }),
+  ).toBe("0.22.4");
+});

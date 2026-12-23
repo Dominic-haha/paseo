@@ -3368,6 +3368,11 @@ export const zhCN: TranslationResources = {
       },
       updates: {
         label: "应用更新",
+        androidCheck: "检查更新",
+        allowInstall: "请在系统设置中允许此应用安装更新，返回后再点「安装更新」。",
+        checkFailed: "无法检查更新，请检查网络或稍后重试。",
+        downloadFailed: "下载或校验失败，请重新下载。",
+        installFailed: "未能启动安装，请重新下载或检查系统权限。",
         readyToInstall: "可安装：{{version}}",
         downloadTitle: "下载桌面版更新",
         downloadMessage: "这会在此电脑上下载并安装 Paseo 更新",
