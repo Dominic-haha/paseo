@@ -203,7 +203,9 @@ PASEO_PROFILE_BUILD=1 npm run android:production
 Those markers emit only while a system trace records `sh.paseo` (`perfetto -a sh.paseo ...`);
 they do not produce Downloads files.
 
-### MoodyTiger tablet previews
+### MoodyTiger phone and tablet previews
+
+For a branded Android or iOS preview, run `node scripts/stage-mobile-brand.cjs /path/to/icon.png /path/to/standard.png /path/to/white.png` in a dedicated `packages/app` build tree before prebuild and bundling. Supply the approved opaque 1024 × 1024 launcher icon and the two transparent wordmarks. Keep the originals outside the repository. The generated `assets/agent-os` and `src/brand/art.native.ts` stay local to that tree. A clean checkout uses the default artwork. For the matching iOS build, set only `MOODYTIGER_IOS_VERSION` and run `npx expo prebuild --platform ios` in that tree. Verify the icon and bundle version before signing with Xcode.
 
 The standalone ARM64 build uses `com.moodytiger.agentos.preview`. Only that variant requests install permission. Leave `MOODYTIGER_ANDROID_VERSION` unset for production, F-Droid and Nightly builds.
 

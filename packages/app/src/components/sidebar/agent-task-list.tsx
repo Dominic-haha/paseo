@@ -1,3 +1,5 @@
+import { NewIcon } from "@/brand/icons";
+import { ink, isAgentOS } from "@/brand/mobile";
 import Plus from "lucide-react-native/icons/plus";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -37,7 +39,7 @@ const TaskHeader = memo(function TaskHeader({
         style={styles.heading}
         highlightStyle={styles.highlight}
       >
-        <DensityIcon icon={icon} size="md" color="foreground" />
+        {!isAgentOS ? <DensityIcon icon={icon} size="md" color="foreground" /> : null}
         <Text style={styles.name} numberOfLines={1}>
           {group.label}
         </Text>
@@ -53,7 +55,7 @@ const TaskHeader = memo(function TaskHeader({
       </PressHighlight>
       <Button
         variant="ghost"
-        leftIcon={Plus}
+        leftIcon={isAgentOS ? NewIcon : Plus}
         accessibilityLabel={t("controlCenter.newChat", { provider: group.label })}
         testID={`new-chat-${group.provider}`}
         loading={chat.busy}
@@ -140,7 +142,12 @@ function taskKey(item: TaskItem) {
 }
 
 const styles = StyleSheet.create((theme) => ({
-  headerRow: { flexDirection: "row", alignItems: "center" },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingTop: isAgentOS ? theme.spacing[2] : 0,
+    paddingHorizontal: isAgentOS ? theme.spacing[2] : 0,
+  },
   heading: {
     flex: 1,
     flexDirection: "row",
@@ -152,7 +159,8 @@ const styles = StyleSheet.create((theme) => ({
   },
   highlight: { backgroundColor: theme.colors.surfaceSelected },
   name: {
-    flex: 1,
+    flexShrink: 1,
+    flexGrow: isAgentOS ? 0 : 1,
     fontSize: theme.fontSize.content,
     fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foreground,
@@ -163,5 +171,10 @@ const styles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
     fontVariant: ["tabular-nums"],
   },
-  pending: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.statusWarning },
+  pending: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: isAgentOS ? ink.tangerine : theme.colors.statusWarning,
+  },
 }));

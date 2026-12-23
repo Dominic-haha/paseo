@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { MobileIcon } from "@/brand/icons";
 import { workspaceTabSwitcherPopoverLayout } from "../workspace-tab-layout";
 import { memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
 import { Keyboard, Pressable, Text, View } from "react-native";
@@ -499,9 +501,13 @@ export const MobileWorkspaceTabSwitcher = memo(function MobileWorkspaceTabSwitch
         style={triggerStyle}
         onPress={handleOpenSwitcher}
       >
-        <View style={badgeStyle}>
-          <Text style={styles.tabCountText}>{tabs.length}</Text>
-        </View>
+        {isAgentOS && tabs.length === 1 ? (
+          <MobileIcon name="switch" />
+        ) : (
+          <View style={badgeStyle}>
+            <Text style={styles.tabCountText}>{tabs.length}</Text>
+          </View>
+        )}
       </Pressable>
 
       <Combobox

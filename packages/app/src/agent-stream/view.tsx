@@ -1,3 +1,5 @@
+import { MobileIcon } from "@/brand/icons";
+import { isAgentOS } from "@/brand/mobile";
 import { ChatFind, ChatFindExpansion } from "@/agent-stream/chat-find";
 import { permissionRequestTitle } from "@/agent-stream/permission-title";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -1568,7 +1570,7 @@ const ThemedCheckIcon = withUnistyles(Check);
 const ThemedXIcon = withUnistyles(X);
 
 const primaryColorMapping = (theme: Theme) => ({
-  color: theme.colors.foreground,
+  color: isAgentOS ? theme.colors.primaryForeground : theme.colors.foreground,
 });
 const mutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
@@ -1581,6 +1583,11 @@ const pressableStyle = ({
   permissionStyles.optionButton,
   hovered ? permissionStyles.optionButtonHovered : null,
   pressed ? permissionStyles.optionButtonPressed : null,
+];
+
+const primaryActionStyle = (state: PressableStateCallbackType) => [
+  ...pressableStyle(state),
+  permissionStyles.primaryAction,
 ];
 
 interface PermissionActionButtonProps {
@@ -1611,7 +1618,7 @@ function PermissionActionButton({
     <Pressable
       accessibilityRole="button"
       testID={testID}
-      style={pressableStyle}
+      style={isAgentOS && isPrimary ? primaryActionStyle : pressableStyle}
       onPress={handlePress}
       disabled={isResponding}
     >
@@ -1845,7 +1852,10 @@ function PermissionRequestCard({
   return (
     <MarkdownOccurrenceContext.Provider value={occurrenceContext}>
       <View style={permissionStyles.container}>
-        <Text style={permissionStyles.title}>{title}</Text>
+        <View style={permissionStyles.titleRow}>
+          {isAgentOS ? <MobileIcon name="check" /> : null}
+          <Text style={permissionStyles.title}>{title}</Text>
+        </View>
 
         {description ? <Text style={permissionStyles.description}>{description}</Text> : null}
 
@@ -1951,16 +1961,22 @@ const stylesheet = StyleSheet.create((theme) => ({
 }));
 
 const permissionStyles = StyleSheet.create((theme) => ({
+  titleRow: { flexDirection: "row", gap: theme.spacing[2], alignItems: "center" },
+  primaryAction: { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary },
   container: {
     marginVertical: theme.spacing[3],
     padding: theme.spacing[3],
-    borderRadius: theme.spacing[2],
+    borderRadius: isAgentOS ? 0 : theme.spacing[2],
     borderWidth: 1,
+    borderLeftWidth: isAgentOS ? 0 : 1,
+    borderRightWidth: isAgentOS ? 0 : 1,
     gap: theme.spacing[2],
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: isAgentOS ? theme.colors.surface0 : theme.colors.surface1,
     borderColor: theme.colors.border,
   },
   title: {
+    flexShrink: 1,
+    fontWeight: isAgentOS ? theme.fontWeight.semibold : theme.fontWeight.normal,
     fontSize: theme.fontSize.base,
     lineHeight: 22,
     color: theme.colors.foreground,
@@ -1998,10 +2014,12 @@ const permissionStyles = StyleSheet.create((theme) => ({
     maxWidth: "100%",
     paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
+    borderRadius: isAgentOS ? theme.borderRadius.full : theme.borderRadius.md,
+    minHeight: isAgentOS ? 44 : undefined,
+    justifyContent: "center",
     alignItems: "center",
     borderWidth: theme.borderWidth[1],
-    backgroundColor: theme.colors.surface1,
+    backgroundColor: isAgentOS ? theme.colors.surface0 : theme.colors.surface1,
     borderColor: theme.colors.borderAccent,
   },
   optionButtonHovered: {
@@ -2027,7 +2045,7 @@ const permissionStyles = StyleSheet.create((theme) => ({
     color: theme.colors.foregroundMuted,
   },
   optionTextPrimary: {
-    color: theme.colors.foreground,
+    color: isAgentOS ? theme.colors.primaryForeground : theme.colors.foreground,
   },
 }));
 

@@ -1,3 +1,4 @@
+import { isAgentOS } from "@/brand/mobile";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View, type PressableStateCallbackType } from "react-native";
@@ -66,7 +67,7 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
   // and the sheet floats its close button.
   const compactHeader = useMemo(
     () => ({
-      title: t("onboarding.setup.title"),
+      title: isAgentOS ? "Agent OS" : t("onboarding.setup.title"),
       leading: <PaseoLogo size={LOGO_SIZE} />,
       subtitle: (
         <Text style={styles.stepCounter}>
@@ -123,7 +124,9 @@ export function OnboardingModal({ model, state }: { model: OnboardingModel; stat
             <View style={styles.paneContent}>
               <View style={styles.stepHeader}>
                 <Text style={styles.stepTitle} accessibilityRole="header">
-                  {t(`onboarding.setup.steps.${step}.title`)}
+                  {isAgentOS && step === "appearance"
+                    ? "Agent OS"
+                    : t(`onboarding.setup.steps.${step}.title`)}
                 </Text>
                 <Text style={styles.stepDescription}>
                   {t(`onboarding.setup.steps.${step}.description`)}
@@ -200,7 +203,7 @@ function StepRail({
       <View style={styles.railBrand}>
         <PaseoLogo size={LOGO_SIZE} />
         <Text style={styles.railTitle} numberOfLines={1}>
-          {t("onboarding.setup.title")}
+          {isAgentOS ? "Agent OS" : t("onboarding.setup.title")}
         </Text>
       </View>
       <View style={styles.railSteps}>

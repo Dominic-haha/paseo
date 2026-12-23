@@ -4,6 +4,11 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   controlCenter: {
+    chats: "チャット",
+    pending: "確認待ち",
+    noPending: "確認待ちの項目はありません",
+    messageTo: "{{provider}} にメッセージを送信",
+    all: "すべて",
     newChat: "{{provider}} で新しい会話",
     newChatFailed: "ホストとの接続を確認してください",
     partial: "一部の会話を再同期しています",

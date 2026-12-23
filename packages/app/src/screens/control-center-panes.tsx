@@ -1,3 +1,6 @@
+import { ExpandIcon, CloseIcon, SplitIcon } from "@/brand/icons";
+import { isAgentOS, ink } from "@/brand/mobile";
+import { providerTitle } from "@/components/sidebar/agent-task-model";
 import { KeyboardReservedContent } from "@/keyboard/shift";
 import { isNative } from "@/constants/platform";
 import { useProviderIcon } from "@/components/provider-icons";
@@ -27,6 +30,8 @@ import {
   splitRects,
 } from "./control-center-model";
 
+const FocusIcon = isAgentOS ? ExpandIcon : Maximize2;
+const RestoreIcon = isAgentOS ? SplitIcon : Minimize2;
 const GridViewport = isNative ? KeyboardReservedContent : Fragment;
 const AgentEmbed = createLazyPanel(
   async () => (await import("@/agent-embed")).AgentEmbed,
@@ -207,13 +212,13 @@ function Conversation({
             {name}
           </Text>
           <Text numberOfLines={1} style={styles.muted}>
-            {agent?.provider} · {status} · {host?.label ?? pane.host}
+            {agent ? providerTitle(agent.provider) : ""} · {status} · {host?.label ?? pane.host}
           </Text>
         </PressHighlight>
         {onExpand ? (
           <Button
             variant="ghost"
-            leftIcon={expanded ? Minimize2 : Maximize2}
+            leftIcon={expanded ? RestoreIcon : FocusIcon}
             style={styles.action}
             accessibilityLabel={expanded ? t("controlCenter.restore") : t("controlCenter.expand")}
             onPress={expand}
@@ -222,7 +227,7 @@ function Conversation({
         ) : null}
         <Button
           variant="ghost"
-          leftIcon={X}
+          leftIcon={isAgentOS ? CloseIcon : X}
           style={styles.action}
           accessibilityLabel={t("controlCenter.unpin", { name })}
           onPress={close}
@@ -246,6 +251,7 @@ function Conversation({
 const styles = StyleSheet.create((theme) => ({
   container: { flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" },
   frame: {
+    borderRadius: isAgentOS ? 16 : 0,
     position: "absolute",
     overflow: "hidden",
     borderWidth: 1,
@@ -253,7 +259,7 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.colors.surface0,
   },
   fill: { top: 0, bottom: 0, left: 0, right: 0 },
-  selected: { borderColor: theme.colors.accent },
+  selected: { borderColor: isAgentOS ? ink.tangerine : theme.colors.accent },
   tabs: { flexDirection: "row", backgroundColor: theme.colors.surface1 },
   tab: {
     flex: 1,
@@ -277,10 +283,10 @@ const styles = StyleSheet.create((theme) => ({
     minHeight: TOUCH_TARGET,
     justifyContent: "center",
     paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[1],
+    paddingVertical: isAgentOS ? theme.spacing[2] : theme.spacing[1],
   },
   title: {
-    fontSize: theme.fontSize.sm,
+    fontSize: isAgentOS ? theme.fontSize.content : theme.fontSize.sm,
     fontWeight: theme.fontWeight.semibold,
     color: theme.colors.foreground,
   },

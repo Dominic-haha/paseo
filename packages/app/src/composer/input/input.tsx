@@ -1,3 +1,5 @@
+import { TintedIcon } from "@/brand/icons";
+import { isAgentOS } from "@/brand/mobile";
 import {
   supportsConfigurableComposerSendKeys,
   useHardwareKeyboardPresent,
@@ -421,6 +423,8 @@ function SendButtonContent({
       />
     );
   }
+  if (isAgentOS)
+    return <TintedIcon name="send" size={glyph.size} uniProps={iconAccentForegroundMapping} />;
   return (
     <ThemedArrowUp
       size={glyph.size}
@@ -2412,10 +2416,11 @@ const styles = StyleSheet.create((theme: Theme) => ({
     flexShrink: 1,
     flexDirection: "column",
     gap: theme.spacing[3],
-    backgroundColor: theme.colors.surface1,
+    backgroundColor:
+      isAgentOS && theme.colorScheme === "light" ? theme.colors.surface2 : theme.colors.surface1,
     borderWidth: theme.borderWidth[1],
     borderColor: theme.colors.border,
-    borderRadius: COMPOSER_CORNER_RADIUS,
+    borderRadius: isAgentOS ? 14 : COMPOSER_CORNER_RADIUS,
     paddingTop: COMPOSER_PADDING_TOP,
     paddingBottom: COMPOSER_PADDING_BOTTOM,
     paddingHorizontal: COMPOSER_PADDING_HORIZONTAL,
@@ -2429,7 +2434,7 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
   // Lifts the composer off the chat it sits under on phones.
   inputWrapperCompact: {
-    ...theme.shadow.sm,
+    ...(!isAgentOS && theme.shadow.sm),
   },
   // Dotted says "this surface is the same box, but there is nothing to type
   // into it" without swapping the border colour, which reads as an error state.

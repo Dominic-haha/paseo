@@ -1,3 +1,4 @@
+import { isAgentOS, ink } from "@/brand/mobile";
 import { Platform, type ViewStyle } from "react-native";
 import { isWeb } from "@/constants/platform";
 import { darkHighlightColors, lightHighlightColors } from "@getpaseo/highlight/themes";
@@ -774,7 +775,26 @@ export function buildDarkTheme(semanticColors: ReturnType<typeof buildDarkSemant
   } as const;
 }
 
-export const darkTheme = buildDarkTheme(paseoDarkColors);
+const mobileDark = buildDarkSemanticColors({
+  surface0: ink.midnight,
+  surface1: "#262523",
+  surface2: "#302F2C",
+  surface3: "#3D3B37",
+  surface4: "#56534F",
+  surfaceSidebar: "#211F1D",
+  foreground: ink.cloud,
+  foregroundMuted: "#CDC9BF",
+  foregroundExtraMuted: "#ACA99F",
+  accent: ink.milk,
+  accentForeground: ink.midnight,
+  accentBright: ink.tangerine,
+  destructive: "#D86359",
+  terminalBlack: "#141414",
+  terminalBrightBlack: "#444340",
+});
+export const darkTheme = buildDarkTheme(
+  isAgentOS ? { ...mobileDark, success: darkStatusColors.statusSuccess } : paseoDarkColors,
+);
 export const darkZincTheme = buildDarkTheme(zincDarkColors);
 export const darkMidnightTheme = buildDarkTheme(midnightDarkColors);
 export const darkClaudeTheme = buildDarkTheme(claudeDarkColors);
@@ -836,7 +856,35 @@ export function buildLightTheme(semanticColors: ReturnType<typeof buildLightSema
   } as const;
 }
 
-export const lightTheme = buildLightTheme(lightSemanticColors);
+const mobileLight = buildLightSemanticColors({
+  surface0: ink.cloud,
+  surface1: ink.milk,
+  surface2: "#FFFFFF",
+  surface3: ink.sand,
+  surface4: "#D6CEBF",
+  surfaceSidebar: ink.milk,
+  surfaceSelected: ink.sand,
+  surfaceSidebarSelected: ink.sand,
+  foregroundSidebarSelected: ink.midnight,
+  foregroundSidebarHover: ink.body,
+  foreground: ink.midnight,
+  foregroundMuted: ink.body,
+  foregroundExtraMuted: "#686F64",
+  border: ink.sand,
+  borderAccent: ink.moss,
+  accent: ink.midnight,
+  accentBright: "#A94111",
+  accentForeground: ink.cloud,
+  ring: "#A94111",
+  primary: ink.midnight,
+  primaryForeground: ink.cloud,
+  destructive: "#AE392E",
+  terminalBlack: ink.midnight,
+  terminalBrightBlack: ink.body,
+});
+export const lightTheme = buildLightTheme(
+  isAgentOS ? { ...mobileLight, success: lightStatusColors.statusSuccess } : lightSemanticColors,
+);
 
 // Keep compatibility with existing code
 export const theme = darkTheme;

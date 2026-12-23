@@ -1,3 +1,8 @@
+import { isAgentOS } from "@/brand/mobile";
+import { useIsSidebarSelectionMode } from "@/sidebar-selection";
+import { useSidebarViewStore } from "@/stores/sidebar-view-store";
+import { useIconButtonChromeStyle } from "@/components/ui/icon-button-chrome";
+import { PhoneMoreSheet } from "./internal/more-sheet";
 import Server from "lucide-react-native/icons/server";
 import X from "lucide-react-native/icons/x";
 import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
@@ -62,29 +67,33 @@ export const PhoneSidebarChrome = memo(function PhoneSidebarChrome({
   const { safeArea } = useViewportSnapshot();
   const { arrangement } = useSidebarArrangement("compact");
   const isDefaultSidebarView = useIsDefaultSidebarViewShown();
+  const agents = useSidebarViewStore((state) => state.taskView === "agents");
+  const selectionMode = useIsSidebarSelectionMode();
+  const inbox = enabled && isAgentOS && agents && isDefaultSidebarView && !selectionMode;
   const plugins = useMemo(() => shownSidebarItems(arrangement.plugins), [arrangement.plugins]);
   const bottomInsets = useMemo<SidebarListBottomInsets>(
-    () => (enabled ? phoneFloatingControlsInsets(safeArea.bottom) : NO_BOTTOM_INSETS),
-    [enabled, safeArea.bottom],
+    () => (enabled && !inbox ? phoneFloatingControlsInsets(safeArea.bottom) : NO_BOTTOM_INSETS),
+    [enabled, inbox, safeArea.bottom],
   );
   const listTop = useMemo(
     () =>
       enabled ? (
         <PhoneListTopView
+          more={inbox ? arrangement.more : undefined}
           plugins={plugins}
           showCloseButton={showCloseButton}
           rightInset={safeArea.right}
           actions={actions}
         />
       ) : undefined,
-    [actions, enabled, plugins, safeArea.right, showCloseButton],
+    [actions, enabled, plugins, safeArea.right, showCloseButton, inbox, arrangement.more],
   );
   return (
     <UsageSidebarRoot>
       <SidebarListBottomInsetsProvider insets={bottomInsets}>
         {children(listTop)}
       </SidebarListBottomInsetsProvider>
-      {enabled ? (
+      {enabled && !inbox ? (
         <PhoneFloatingControls
           more={arrangement.more}
           actions={actions}
@@ -155,11 +164,13 @@ function PhoneHostsButton({
  * above the list. The first section bar follows the line as it follows a section.
  */
 export const PhoneListTopView = memo(function PhoneListTopView({
+  more,
   plugins,
   showCloseButton = false,
   rightInset,
   actions,
 }: {
+  more?: React.ComponentProps<typeof PhoneMoreSheet>["place"];
   plugins: readonly PluginSidebarNavItem[];
   showCloseButton?: boolean;
   rightInset: number;
@@ -170,40 +181,59 @@ export const PhoneListTopView = memo(function PhoneListTopView({
   const showDisplayMenu = useIsDefaultSidebarViewShown();
   const { inSidebar: showUsage } = useUsageInSidebar();
   const hasPlugins = plugins.length > 0;
+  const triggerStyle = useIconButtonChromeStyle({ size: "floating", compact: true });
+  const tools = (
+    <>
+      {showDisplayMenu ? <SidebarDisplayPreferencesMenu variant="capsule" /> : null}
+      <PhoneHostsButton
+        onAddHost={actions.onAddHost}
+        onManageHosts={actions.onManageHosts}
+        onOpenHostSettings={actions.onOpenHostSettings}
+      />
+      {more ? (
+        <PhoneMoreSheet
+          inbox
+          place={more}
+          actions={actions}
+          triggerStyle={triggerStyle}
+          glyphSize={glyphSize}
+        />
+      ) : null}
+      {showCloseButton ? (
+        <ToolbarButton
+          size="floating"
+          compact
+          label={t("sidebar.actions.closeSidebar")}
+          onPress={actions.closeSidebar}
+          testID="sidebar-close"
+          nativeID="sidebar-close"
+        >
+          <ThemedX size={glyphSize} uniProps={foregroundIconColorMapping} />
+        </ToolbarButton>
+      ) : null}
+    </>
+  );
   return (
     <View>
-      <View style={styles.leadingLine}>
+      <View style={[styles.leadingLine, more && styles.inboxLine]}>
         <View style={styles.closeLine(rightInset)}>
           <View style={styles.logoSlot} aria-hidden testID="sidebar-phone-logo">
-            <PaseoLockup height={LOCKUP_HEIGHT} />
+            <PaseoLockup height={more ? 17 : LOCKUP_HEIGHT} />
           </View>
-          <FloatingCapsule
-            floating={false}
-            style={styles.topCapsule}
-            testID="sidebar-phone-top-capsule"
-          >
-            {showDisplayMenu ? <SidebarDisplayPreferencesMenu variant="capsule" /> : null}
-            <PhoneHostsButton
-              onAddHost={actions.onAddHost}
-              onManageHosts={actions.onManageHosts}
-              onOpenHostSettings={actions.onOpenHostSettings}
-            />
-            {showCloseButton ? (
-              <ToolbarButton
-                size="floating"
-                compact
-                label={t("sidebar.actions.closeSidebar")}
-                onPress={actions.closeSidebar}
-                testID="sidebar-close"
-                nativeID="sidebar-close"
-              >
-                <ThemedX size={glyphSize} uniProps={foregroundIconColorMapping} />
-              </ToolbarButton>
-            ) : null}
-          </FloatingCapsule>
+          {more ? (
+            <View style={styles.inboxActions}>{tools}</View>
+          ) : (
+            <FloatingCapsule
+              floating={false}
+              style={styles.topCapsule}
+              testID="sidebar-phone-top-capsule"
+            >
+              {tools}
+            </FloatingCapsule>
+          )}
         </View>
       </View>
-      {showUsage ? (
+      {showUsage && !more ? (
         <View style={styles.usageStrip}>
           <UsageSidebarItem />
         </View>
@@ -217,6 +247,8 @@ export const PhoneListTopView = memo(function PhoneListTopView({
 });
 
 const styles = StyleSheet.create((theme) => ({
+  inboxLine: { paddingTop: 0, marginBottom: 0, backgroundColor: theme.colors.surfaceSidebar },
+  inboxActions: { flexDirection: "row", alignItems: "center" },
   leadingLine: {
     paddingTop: theme.spacing[2],
     marginBottom: leadingLineGap(TOP_LINE_HEIGHT, iconSizeFor("md")),

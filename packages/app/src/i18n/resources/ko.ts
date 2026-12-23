@@ -4,6 +4,11 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
   controlCenter: {
+    chats: "채팅",
+    pending: "확인 대기",
+    noPending: "확인할 항목이 없습니다",
+    messageTo: "{{provider}}에 메시지 보내기",
+    all: "전체",
     newChat: "새 {{provider}} 대화",
     newChatFailed: "호스트 연결을 확인하세요",
     partial: "일부 대화를 다시 동기화하는 중",

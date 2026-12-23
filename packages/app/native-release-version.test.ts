@@ -266,10 +266,12 @@ it("only allows sideloaded tablet previews to request APK installs", () => {
   const preview = loadAppConfig();
   expect(preview.android.package).toBe("com.moodytiger.agentos.preview");
   expect(preview.android.versionCode).toBe(22004);
+  expect(preview.extra.agentOS).toBe(true);
   expect(preview.android.permissions).toContain(permission);
   expect(preview.android.googleServicesFile).toBeUndefined();
   withEnv({ MOODYTIGER_ANDROID_VERSION: undefined });
   expect(loadAppConfig().android.permissions).not.toContain(permission);
+  expect(loadAppConfig().extra.agentOS).toBe(false);
   withEnv({ PASEO_FDROID_BUILD: "1", MOODYTIGER_ANDROID_VERSION: "0.22.4" });
   expect(() => loadAppConfig()).toThrow();
 });
@@ -279,6 +281,7 @@ it("keeps the iPhone and iPad preview separate from APK distribution", () => {
   const preview = loadAppConfig();
   expect(preview.ios.bundleIdentifier).toBe("com.moodytiger.agentos.preview");
   expect(preview.ios.buildNumber).toBe("22008999");
+  expect(preview.extra.agentOS).toBe(true);
   expect(preview.ios.supportsTablet).toBe(true);
   expect(preview.ios.infoPlist.NSLocalNetworkUsageDescription).toContain("电脑");
   expect(preview.android.permissions).not.toContain("android.permission.REQUEST_INSTALL_PACKAGES");

@@ -45,3 +45,7 @@ app-example
 # generated native folders
 /ios
 /android
+
+# Local, licensed artwork staged for the Agent OS mobile build.
+/assets/agent-os/
+/src/brand/art.native.ts

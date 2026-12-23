@@ -4,6 +4,11 @@ import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
   controlCenter: {
+    chats: "对话",
+    pending: "待确认",
+    noPending: "目前没有待确认的请求",
+    messageTo: "给 {{provider}} 发消息",
+    all: "全部",
     newChat: "新建 {{provider}} 对话",
     newChatFailed: "暂时无法新建对话，请检查主机连接",
     partial: "部分会话尚未同步，正在自动重试",

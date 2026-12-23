@@ -1,5 +1,9 @@
+import { artwork } from "@/brand/art";
+import { isAgentOS } from "@/brand/mobile";
+import { Image } from "react-native";
+import { Wordmark } from "@/brand/wordmark";
 import Svg, { Path } from "react-native-svg";
-import { withUnistyles } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 
 const foregroundColorMapping = (theme: Theme) => ({
@@ -71,7 +75,14 @@ const ThemedPaseoLogo = withUnistyles(PaseoLogoMark, foregroundColorMapping);
 
 const ThemedPaseoLockup = withUnistyles(PaseoLockupMark, foregroundColorMapping);
 
+const logoStyles = StyleSheet.create({
+  mark: (size: number) => ({ width: size, height: size, borderRadius: size / 5 }),
+});
 export function PaseoLogo({ size = 64, color }: PaseoLogoProps) {
+  if (isAgentOS && artwork)
+    return (
+      <Image source={artwork.icon} style={logoStyles.mark(size)} accessibilityLabel="moodytiger" />
+    );
   if (color !== undefined) {
     return <PaseoLogoMark size={size} color={color} />;
   }
@@ -79,6 +90,7 @@ export function PaseoLogo({ size = 64, color }: PaseoLogoProps) {
 }
 
 export function PaseoLockup({ height = 22, color }: PaseoLockupProps) {
+  if (isAgentOS && artwork) return <Wordmark height={height} />;
   if (color !== undefined) {
     return <PaseoLockupMark height={height} color={color} />;
   }

@@ -1,3 +1,4 @@
+import Settings from "lucide-react-native/icons/settings";
 import { router } from "expo-router";
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Archive from "lucide-react-native/icons/archive";
@@ -48,6 +49,7 @@ export interface PhoneMoreActions {
 }
 
 const ThemedEllipsis = withUnistyles(Ellipsis);
+const settingsLeading = <DensityIcon icon={Settings} size="sm" color="foregroundMuted" />;
 const dashboardLeading = <DensityIcon icon={LayoutDashboard} size="sm" color="foregroundMuted" />;
 const archivedLeading = <DensityIcon icon={Archive} size="sm" color="foregroundMuted" />;
 const schedulesLeading = (
@@ -67,12 +69,14 @@ const HELP_PAGE_ID = "help";
  * Add project and Help.
  */
 export function PhoneMoreSheet({
+  inbox = false,
   place,
   actions,
   triggerStyle,
   triggerHitSlop = iconButtonChromeHitSlop("floating"),
   glyphSize,
 }: {
+  inbox?: boolean;
   place: SidebarPlace<PluginSidebarNavItem<"footer">>;
   actions: PhoneMoreActions;
   triggerStyle: (state: IconButtonChromeState) => StyleProp<ViewStyle>;
@@ -131,7 +135,16 @@ export function PhoneMoreSheet({
         scrollable
         testID="sidebar-more-sheet"
       >
-        {usageInSidebar ? null : (
+        {inbox ? (
+          <DropdownMenuItem
+            leading={settingsLeading}
+            onSelect={actions.onSettings}
+            testID="sidebar-settings"
+          >
+            {t("sidebar.actions.settings")}
+          </DropdownMenuItem>
+        ) : null}
+        {usageInSidebar && !inbox ? null : (
           <>
             <DropdownMenuItem
               testID="sidebar-usage-icon"

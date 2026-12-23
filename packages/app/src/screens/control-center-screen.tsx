@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { SplitIcon, SyncIcon, HistoryIcon } from "@/brand/icons";
 import { useResolveChat } from "@/hooks/use-chat-actions";
 import LayoutDashboard from "lucide-react-native/icons/layout-dashboard";
 import Clock from "lucide-react-native/icons/clock";
@@ -68,6 +70,7 @@ function agentKey({ agent }: AgentRow) {
   return sessionKey(agent);
 }
 
+const SplitButtonIcon = isAgentOS ? SplitIcon : Columns2;
 const RAIL_WIDTH = 248;
 const HOST_WIDTH = 288;
 const COLUMN_RATIOS = [0.5, 0.6, 0.4];
@@ -156,7 +159,7 @@ const AgentCard = memo(function AgentCard({
       </PressHighlight>
       <Button
         variant="ghost"
-        leftIcon={pinned ? Check : Columns2}
+        leftIcon={pinned ? Check : SplitButtonIcon}
         disabled={disabled}
         style={styles.action}
         accessibilityLabel={disabled ? t("controlCenter.full") : pinLabel}
@@ -469,7 +472,7 @@ export function ControlCenterScreen({
             testID="control-overview"
             variant="ghost"
             onPress={toggleOverview}
-            leftIcon={overview ? Columns2 : LayoutDashboard}
+            leftIcon={overview ? SplitButtonIcon : LayoutDashboard}
             accessibilityLabel={overview ? t("controlCenter.split") : t("controlCenter.title")}
           >
             {overview ? t("controlCenter.split") + " · " + count : null}
@@ -500,7 +503,7 @@ export function ControlCenterScreen({
         {directories.length > 0 ? (
           <Button
             variant="ghost"
-            leftIcon={RefreshCw}
+            leftIcon={isAgentOS ? SyncIcon : RefreshCw}
             accessibilityLabel={t("controlCenter.refresh")}
             onPress={sync}
             loading={isLoading}
@@ -559,7 +562,7 @@ export function ControlCenterScreen({
       canCreate ? (
         <Button
           variant="outline"
-          leftIcon={Clock}
+          leftIcon={isAgentOS ? HistoryIcon : Clock}
           onPress={history.open}
           accessibilityLabel={t("importSession.history")}
           testID="control-import"

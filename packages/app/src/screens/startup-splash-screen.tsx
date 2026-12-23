@@ -1,3 +1,5 @@
+import { artwork } from "@/brand/art";
+import { isAgentOS } from "@/brand/mobile";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import Animated, {
@@ -84,6 +86,7 @@ function ensureWebSplashShimmerKeyframes() {
 function LogoShimmer() {
   const { theme } = useUnistyles();
 
+  if (isAgentOS && artwork) return <PaseoLogo size={LOGO_SIZE} />;
   if (isWeb) {
     return <WebLogoShimmer color={theme.colors.foreground} />;
   }

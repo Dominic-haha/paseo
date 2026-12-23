@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { MobileIcon } from "@/brand/icons";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
@@ -159,7 +161,14 @@ function BackButton({ onBack }: { onBack?: () => void }) {
       accessibilityRole="button"
       accessibilityLabel={t("common.actions.back")}
     >
-      <ThemedArrowLeft size={iconButtonChromeGlyphSize("large")} uniProps={mutedIconColorMapping} />
+      {isAgentOS ? (
+        <MobileIcon name="back" />
+      ) : (
+        <ThemedArrowLeft
+          size={iconButtonChromeGlyphSize("large")}
+          uniProps={mutedIconColorMapping}
+        />
+      )}
     </HeaderToggleButton>
   );
 }
@@ -169,6 +178,7 @@ const styles = StyleSheet.create((theme) => ({
     position: "relative",
   },
   root: {
+    backgroundColor: isAgentOS ? theme.colors.surface1 : "transparent",
     paddingHorizontal: theme.spacing[3],
   },
   row: {
@@ -204,14 +214,14 @@ const styles = StyleSheet.create((theme) => ({
   },
   title: {
     fontSize: theme.fontSize.base,
-    fontWeight: theme.fontWeight.medium,
+    fontWeight: isAgentOS ? theme.fontWeight.semibold : theme.fontWeight.medium,
     color: theme.colors.foreground,
     textAlign: "left",
   },
   // A title without a subtitle has the header to itself, so it reads one step larger.
   singleLineTitle: {
     fontSize: theme.fontSize.lg,
-    fontWeight: theme.fontWeight.medium,
+    fontWeight: isAgentOS ? theme.fontWeight.semibold : theme.fontWeight.medium,
     color: theme.colors.foreground,
     textAlign: "left",
   },

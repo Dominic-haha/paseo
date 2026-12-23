@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { MobileIcon } from "@/brand/icons";
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { View, type StyleProp, type ViewStyle } from "react-native";
@@ -36,6 +38,7 @@ function MobileMenuIcon({ extraMuted }: { extraMuted: boolean }) {
     () => [styles.mobileMenuLine, styles.mobileMenuLineShort, color],
     [color],
   );
+  if (isAgentOS) return <MobileIcon name="list" />;
   return (
     <View style={styles.mobileMenuIcon} pointerEvents="none">
       <View style={lineStyle} />

@@ -1,8 +1,11 @@
+import { isAgentOS, ink } from "@/brand/mobile";
+import { MobileIcon, HistoryIcon } from "@/brand/icons";
+import { AgentBar } from "./phone/agent-bar";
 import { useResolveChat } from "@/hooks/use-chat-actions";
 import Clock from "lucide-react-native/icons/clock";
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, Text, View } from "react-native";
+import { Keyboard, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -75,7 +78,9 @@ function ProviderShortcut({
       highlightStyle={styles.selected}
     >
       <Text style={[styles.shortcutText, active && styles.current]} numberOfLines={1}>
-        {provider ? providerTitle(provider) : t("controlCenter.allAgents")}
+        {provider
+          ? providerTitle(provider)
+          : t(isAgentOS ? "controlCenter.all" : "controlCenter.allAgents")}
       </Text>
       {active ? <View style={styles.indicator} /> : null}
     </PressHighlight>
@@ -121,10 +126,12 @@ function useMobileProviderFilter(rows: AgentTask[]) {
 const Task = memo(function Task({
   item,
   selected,
+  showHost,
   closeSidebar,
 }: {
   item: AgentTask;
   selected: boolean;
+  showHost: boolean;
   closeSidebar: () => void;
 }) {
   const { agent, bucket } = item;
@@ -153,20 +160,35 @@ const Task = memo(function Task({
       style={[styles.task, selected && styles.selected]}
       highlightStyle={styles.selected}
     >
-      <Text style={styles.title} numberOfLines={compact ? 1 : 2}>
-        {name}
-      </Text>
+      <View style={styles.row}>
+        <Text style={[styles.title, styles.field]} numberOfLines={compact ? 1 : 2}>
+          {name}
+        </Text>
+        {isAgentOS ? (
+          <Text style={styles.time} numberOfLines={1}>
+            {time}
+          </Text>
+        ) : null}
+      </View>
 
       <View style={styles.row}>
-        <Text style={[styles.hint, styles[bucket]]} numberOfLines={1}>
+        {isAgentOS && (bucket === "running" || bucket === "needs_input") ? (
+          <View style={[styles.dot, bucket === "needs_input" && styles.pendingDot]} />
+        ) : null}
+        <Text
+          style={[styles.hint, !isAgentOS && styles[bucket], isAgentOS && styles.field]}
+          numberOfLines={1}
+        >
           {agent.native
             ? t(agent.native.nativeArchived ? "sidebar.archived.title" : "importSession.history")
-            : getStatusBucketLabel(bucket, t)}{" "}
-          · {agent.serverLabel}
+            : getStatusBucketLabel(bucket, t)}
+          {showHost ? " · " + agent.serverLabel : null}
         </Text>
-        <Text style={styles.hint} numberOfLines={1}>
-          {time}
-        </Text>
+        {!isAgentOS ? (
+          <Text style={styles.hint} numberOfLines={1}>
+            {time}
+          </Text>
+        ) : null}
       </View>
     </PressHighlight>
   );
@@ -189,9 +211,19 @@ export function SidebarAgentTasks({
     demand: active,
     includeNative: true,
   });
-  const { rows, empty } = useMemo(
-    () => buildControlCenter(directories, agents, { query, bucket: null, serverId: null }),
-    [directories, agents, query],
+  const compact = useIsCompactFormFactor();
+  const mobile = isAgentOS && compact;
+  const [requests, setRequests] = useState(false);
+  const pending = mobile && requests;
+  const [searching, setSearching] = useState(false);
+  const { rows, empty, counts } = useMemo(
+    () =>
+      buildControlCenter(directories, agents, {
+        query,
+        bucket: pending ? "needs_input" : null,
+        serverId: null,
+      }),
+    [directories, agents, query, pending],
   );
   const { visible, shortcuts, choose, current } = useMobileProviderFilter(rows);
   const search = useCallback(
@@ -201,6 +233,22 @@ export function SidebarAgentTasks({
     },
     [choose],
   );
+  const changeTab = useCallback(
+    (value: boolean) => {
+      Keyboard.dismiss();
+      search("");
+      setSearching(false);
+      setRequests(value);
+    },
+    [search],
+  );
+  const toggleSearch = useCallback(() => {
+    if (searching) {
+      Keyboard.dismiss();
+      search("");
+    }
+    setSearching(!searching);
+  }, [searching, search]);
   const addHost = useAddHost();
   const insets = useSidebarListBottomInsets();
   const selection = useActiveWorkspaceSelection();
@@ -212,11 +260,12 @@ export function SidebarAgentTasks({
     ({ item }: { item: AgentTask }) => (
       <Task
         item={item}
+        showHost={!isAgentOS || directories.length > 1}
         selected={item.agent.serverId === serverId && item.agent.id === focused}
         closeSidebar={closeSidebar}
       />
     ),
-    [serverId, focused, closeSidebar],
+    [serverId, focused, closeSidebar, directories.length],
   );
   const header = useMemo(
     () => (
@@ -224,68 +273,117 @@ export function SidebarAgentTasks({
         {leading}
         {historyPartial ? <Text style={styles.hint}>{t("controlCenter.partial")}</Text> : null}
         {directories.length > 0 ? (
-          <View style={styles.search}>
+          <View style={[styles.search, mobile && styles.mobileSearch]}>
             <View style={styles.field}>
-              <SearchField
-                value={query}
-                onChangeText={search}
-                placeholder={t("importSession.searchPlaceholder")}
-                clearAccessibilityLabel={t("shell.commandCenter.clearSearch")}
-                clearOnEscape
-                fullWidth
-                variant="card"
-              />
+              {!mobile || searching ? (
+                <SearchField
+                  value={query}
+                  autoFocus={mobile}
+                  onChangeText={search}
+                  placeholder={t("importSession.searchPlaceholder")}
+                  clearAccessibilityLabel={t("shell.commandCenter.clearSearch")}
+                  clearOnEscape
+                  fullWidth
+                  variant="card"
+                />
+              ) : (
+                (shortcuts ?? (
+                  <Text style={styles.title}>
+                    {t(pending ? "controlCenter.pending" : "controlCenter.chats")}
+                  </Text>
+                ))
+              )}
             </View>
-            <Button
-              variant="ghost"
-              leftIcon={Clock}
-              accessibilityLabel={t("importSession.history")}
-              onPress={onHistory}
-              testID="sidebar-agent-history"
-            />
+            {mobile ? (
+              <PressHighlight
+                style={styles.icon}
+                highlightStyle={styles.selected}
+                accessibilityRole="button"
+                testID="mobile-search"
+                onPress={toggleSearch}
+                accessibilityLabel={t(searching ? "common.actions.close" : "common.actions.search")}
+              >
+                <MobileIcon name={searching ? "close" : "find"} size={20} />
+              </PressHighlight>
+            ) : null}
+            {!mobile || searching ? (
+              <Button
+                variant="ghost"
+                leftIcon={mobile ? HistoryIcon : Clock}
+                accessibilityLabel={t("importSession.history")}
+                onPress={onHistory}
+                testID="sidebar-agent-history"
+              />
+            ) : null}
           </View>
         ) : null}
-        {shortcuts}
+        {!mobile ? shortcuts : null}
       </>
     ),
-    [shortcuts, search, leading, directories.length, query, t, onHistory, historyPartial],
+    [
+      shortcuts,
+      search,
+      leading,
+      directories.length,
+      query,
+      t,
+      onHistory,
+      historyPartial,
+      mobile,
+      pending,
+      searching,
+      toggleSearch,
+    ],
   );
-  const message = useMemo(
-    () =>
-      empty ? (
+  const noRequests = pending && !query && (empty === "noMatches" || empty === "noAgents");
+  const message = useMemo(() => {
+    if (noRequests)
+      return (
         <View style={styles.message}>
-          <Text style={styles.hint}>
-            {empty === "noMatches"
-              ? t("shell.commandCenter.noMatches")
-              : t(`controlCenter.${empty}`)}
-          </Text>
-          {empty === "noHosts" ? <Button onPress={addHost}>{t("settings.addHost")}</Button> : null}
-          {empty === "noAgents" || empty === "noMatches" ? (
-            <Button variant="outline" onPress={onHistory}>
-              {t("importSession.history")}
-            </Button>
-          ) : null}
-          {empty === "offline" || empty === "syncError" ? (
-            <Button onPress={refreshAll} loading={isLoading}>
-              {t("schedules.retry")}
-            </Button>
-          ) : null}
+          <MobileIcon name="check" size={30} />
+          <Text style={styles.hint}>{t("controlCenter.noPending")}</Text>
         </View>
-      ) : null,
-    [empty, t, addHost, onHistory, refreshAll, isLoading],
-  );
+      );
+    return empty ? (
+      <View style={styles.message}>
+        <Text style={styles.hint}>
+          {empty === "noMatches" ? t("shell.commandCenter.noMatches") : t(`controlCenter.${empty}`)}
+        </Text>
+        {empty === "noHosts" ? <Button onPress={addHost}>{t("settings.addHost")}</Button> : null}
+        {empty === "noAgents" || empty === "noMatches" ? (
+          <Button variant="outline" onPress={onHistory}>
+            {t("importSession.history")}
+          </Button>
+        ) : null}
+        {empty === "offline" || empty === "syncError" ? (
+          <Button onPress={refreshAll} loading={isLoading}>
+            {t("schedules.retry")}
+          </Button>
+        ) : null}
+      </View>
+    ) : null;
+  }, [noRequests, empty, t, addHost, onHistory, refreshAll, isLoading]);
   const contentStyle = useMemo(() => ({ paddingBottom: insets.list }), [insets.list]);
   return (
-    <View style={styles.body}>
+    <View style={[styles.body, mobile && styles.mobileBody]}>
       <AgentTaskList
+        key={pending ? "requests" : "all"}
         style={styles.body}
         contentStyle={contentStyle}
         rows={visible}
-        filtered={!!query.trim() || !!current}
+        filtered={pending || !!query.trim() || !!current}
         header={header}
         empty={message}
         renderTask={renderTask}
       />
+      {mobile ? (
+        <AgentBar
+          pending={pending}
+          count={counts.needs_input}
+          onSelect={changeTab}
+          closeSidebar={closeSidebar}
+        />
+      ) : null}
       <View pointerEvents="box-none" style={[styles.toasts, { bottom: insets.toasts }]}>
         <SidebarToastStage />
       </View>
@@ -295,7 +393,23 @@ export function SidebarAgentTasks({
 
 const styles = StyleSheet.create((theme) => ({
   body: { flex: 1, minHeight: 0 },
-  shortcuts: { paddingHorizontal: theme.spacing[2], gap: theme.spacing[1] },
+  mobileBody: { backgroundColor: theme.colors.surface0 },
+  time: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    fontVariant: ["tabular-nums"],
+    maxWidth: "40%",
+  },
+  dot: { height: 8, width: 8, borderRadius: 4, backgroundColor: ink.lime },
+  pendingDot: { backgroundColor: ink.tangerine },
+  mobileSearch: {
+    paddingStart: theme.spacing[2],
+    borderBottomWidth: 1,
+    borderColor: theme.colors.border,
+    minHeight: 49,
+  },
+  icon: { width: 44, height: 48, alignItems: "center", justifyContent: "center" },
+  shortcuts: { paddingHorizontal: isAgentOS ? 0 : theme.spacing[2], gap: theme.spacing[1] },
   shortcut: {
     minHeight: 46,
     alignItems: "center",
@@ -311,7 +425,7 @@ const styles = StyleSheet.create((theme) => ({
     bottom: 3,
     start: theme.spacing[2],
     end: theme.spacing[2],
-    backgroundColor: theme.colors.foreground,
+    backgroundColor: isAgentOS ? ink.tangerine : theme.colors.foreground,
   },
   switcher: {
     paddingHorizontal: theme.spacing[3],
@@ -329,15 +443,21 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[1],
     marginHorizontal: theme.spacing[2],
     padding: theme.spacing[3],
-    borderRadius: theme.borderRadius.md,
+    borderBottomWidth: isAgentOS ? StyleSheet.hairlineWidth : 0,
+    borderColor: theme.colors.border,
   },
-  selected: { backgroundColor: theme.colors.surfaceSelected },
+  selected: { backgroundColor: theme.colors.surfaceSelected, borderRadius: theme.borderRadius.md },
   title: {
     fontSize: theme.fontSize.content,
     fontWeight: theme.fontWeight.medium,
     color: theme.colors.foreground,
   },
-  row: { flexDirection: "row", justifyContent: "space-between", gap: theme.spacing[1] },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[1],
+  },
   hint: { fontSize: theme.fontSize.sm, color: theme.colors.foregroundMuted, flexShrink: 1 },
   running: { color: theme.colors.statusSuccess },
   failed: { color: theme.colors.statusDanger },

@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const mobileArt = require("./plugins/agent-os-art.cjs");
 const pkg = require("./package.json");
 const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
 const withAndroidDisableViewPreallocation = require("./plugins/with-android-disable-view-preallocation");
@@ -167,9 +168,14 @@ function resolveDistribution({
   };
 }
 
+function resolveNotifications(profile, variant) {
+  if (!mobileArt.hasArtwork(variant)) return profile.notificationPlugins;
+  return [["expo-notifications", { icon: mobileArt.mask, color: "#F37434" }]];
+}
+
 function resolveIosConfig(variant, appConfigVersion, iosPreview) {
   return {
-    icon: "./assets/images/Paseo.icon",
+    icon: mobileArt.hasArtwork(variant) ? mobileArt.icon : "./assets/images/Paseo.icon",
     supportsTablet: true,
     infoPlist: {
       ...(iosPreview
@@ -229,17 +235,13 @@ module.exports = ({ config } = {}) => {
     slug: "voice-mobile",
     version: appConfigVersion.version,
     orientation: "default",
-    icon: "./assets/images/icon.png",
+    icon: mobileArt.hasArtwork(variant) ? mobileArt.icon : "./assets/images/icon.png",
     scheme: "paseo",
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: resolveIosConfig(variant, appConfigVersion, iosPreview),
     android: {
-      adaptiveIcon: {
-        backgroundColor: "#000000",
-        foregroundImage: "./assets/images/android-icon-foreground.png",
-        monochromeImage: "./assets/images/android-icon-monochrome.png",
-      },
+      adaptiveIcon: mobileArt.adaptiveIcon(variant),
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: "resize",
@@ -271,21 +273,10 @@ module.exports = ({ config } = {}) => {
       [withAndroidAsyncStorageSize, 64],
       ...buildProfile.cameraPlugins,
       withAndroidOptionalCamera,
-      [
-        "expo-splash-screen",
-        {
-          image: "./assets/images/splash-icon.png",
-          imageWidth: 200,
-          resizeMode: "contain",
-          backgroundColor: "#ffffff",
-          dark: {
-            backgroundColor: "#000000",
-          },
-        },
-      ],
+      ["expo-splash-screen", mobileArt.splash(variant)],
       withAndroidSplashWindowBackground,
       withAndroidTransparentNavigationBar,
-      ...buildProfile.notificationPlugins,
+      ...resolveNotifications(buildProfile, variant),
       iosPreview
         ? ["expo-audio", { microphonePermission: "录制并发送语音指令给当前智能体。" }]
         : "expo-audio",
@@ -319,6 +310,7 @@ module.exports = ({ config } = {}) => {
       autolinkingModuleResolution: true,
     },
     extra: {
+      agentOS: variant.packageId === "com.moodytiger.agentos.preview",
       fdroidBuild: isFdroidBuild,
       profileBuild: isProfileBuild,
       watchdogBuild: isWatchdogBuild,

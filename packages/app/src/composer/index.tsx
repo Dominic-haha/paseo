@@ -1,3 +1,4 @@
+import { isAgentOS } from "@/brand/mobile";
 import {
   useComposerEditingSession,
   useComposerFullscreen,
@@ -262,6 +263,7 @@ function resolveMessagePlaceholder(
   isDesktopWebBreakpoint: boolean,
   t: TFunction,
   override: string | undefined,
+  recipient: string | null,
 ): string {
   // A terminal placeholder names what it launches ("Prompt Codex", "Run a
   // command"), which depends on the selected profile. Only the caller knows
@@ -272,6 +274,7 @@ function resolveMessagePlaceholder(
   if (inputMode === "terminal") {
     return t("composer.placeholders.terminal");
   }
+  if (isAgentOS && recipient) return t("controlCenter.messageTo", { provider: recipient });
   return isDesktopWebBreakpoint
     ? t("composer.placeholders.desktop")
     : t("composer.placeholders.mobile");
@@ -1028,7 +1031,14 @@ function ComposerContentImpl({
   const isDesktopWebBreakpoint = resolveIsDesktopWebBreakpoint(isCompactFormFactor);
   const { finePointer: hasFinePointer } = usePointerCapabilities();
   const isDesktopLayout = resolveIsDesktopWebBreakpoint(isCompactLayout);
-  const messagePlaceholder = resolveMessagePlaceholder(inputMode, isDesktopLayout, t, placeholder);
+  const recipient = agentControls?.selectedProvider ?? agentState.provider;
+  const messagePlaceholder = resolveMessagePlaceholder(
+    inputMode,
+    isDesktopLayout,
+    t,
+    placeholder,
+    stagedProviderLabel ?? (recipient ? providerLabel(recipient) : null),
+  );
   const setUserInput = onChangeText;
   const workspaceAttachments = useWorkspaceAttachmentsForScopes(attachmentScopeKeys);
   const {

@@ -1,3 +1,5 @@
+import { isAgentOS } from "@/brand/mobile";
+import { Wordmark } from "@/brand/wordmark";
 import { router, usePathname } from "expo-router";
 import { SidebarAgentTasks, TaskViewSwitch } from "@/components/sidebar/sidebar-agent-tasks";
 import { SidebarViewSlot, useIsDefaultSidebarViewShown } from "@/plugins/sidebar-view";
@@ -589,7 +591,7 @@ function DesktopSidebarTopChrome({
         {showSidebarToggle ? (
           <WindowSidebarMenuToggle style={styles.topBarLeadingToggle} tooltipSide="bottom" />
         ) : null}
-        <View style={styles.chromeSpacer} />
+        <View style={styles.chromeSpacer}>{isAgentOS ? <Wordmark height={15} /> : null}</View>
         {DEV_BUILD_LABEL ? <DevBuildBadge label={DEV_BUILD_LABEL} /> : null}
         <View style={styles.topBarActions}>
           <TopBarIconButton
@@ -982,6 +984,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   chromeSpacer: {
     flex: 1,
+    minWidth: 0,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
   },
   topBarActions: {
     flexDirection: "row",

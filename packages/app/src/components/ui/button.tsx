@@ -67,7 +67,8 @@ function ButtonIcon({ loading, leftIcon, iconSize, iconColor }: ButtonIconProps)
 
   if (!leftIcon) return null;
 
-  if (typeof leftIcon === "object" && "type" in leftIcon) {
+  // Memoized icon components also carry a type field, but are not elements.
+  if (React.isValidElement(leftIcon)) {
     return <View>{leftIcon}</View>;
   }
 

@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui/button";
+import { NewIcon } from "@/brand/icons";
+import { AgentBar } from "../agent-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PortalProvider } from "@gorhom/portal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -89,6 +92,52 @@ function queryButton(container: HTMLElement, testID: string): HTMLElement {
 }
 
 describe("PhoneFloatingControls", () => {
+  it("renders both memoized action icons and prebuilt icon elements", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted.push({ root, container });
+    const split = React.createElement("span", { "data-testid": "split-element" });
+    act(() =>
+      root.render(
+        <>
+          <Button leftIcon={NewIcon} accessibilityLabel="New" />
+          <Button leftIcon={split} accessibilityLabel="Split" />
+        </>,
+      ),
+    );
+    expect(container.querySelector('[aria-label="New"]')).toBeTruthy();
+    expect(
+      container.querySelector('[aria-label="Split"] [data-testid="split-element"]'),
+    ).toBeTruthy();
+  });
+
+  it("shows the pending count and switches between approval requests and all chats", () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted.push({ root, container });
+    const select = vi.fn();
+    const view = (pending: boolean, count: number) => (
+      <I18nextProvider i18n={i18n}>
+        <AgentBar pending={pending} count={count} onSelect={select} closeSidebar={NOOP} />
+      </I18nextProvider>
+    );
+    act(() => root.render(view(false, 2)));
+    expect(queryButton(container, "mobile-pending").textContent).toContain("2");
+    fireEvent.click(queryButton(container, "mobile-pending"));
+    expect(select).toHaveBeenCalledWith(true);
+    act(() => root.render(view(true, 0)));
+    expect(queryButton(container, "mobile-pending").textContent).toBe(
+      i18n.t("controlCenter.pending"),
+    );
+    expect(queryButton(container, "mobile-pending").getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(queryButton(container, "mobile-chats"));
+    expect(select).toHaveBeenLastCalledWith(false);
+    expect(queryButton(container, "sidebar-mobile-control-center").textContent).toContain(
+      i18n.t("controlCenter.split"),
+    );
+  });
   it("offers the control center in the default agent view", () => {
     const container = mountControls();
     expect(queryButton(container, "sidebar-mobile-control-center").getAttribute("aria-label")).toBe(

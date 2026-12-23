@@ -4,6 +4,11 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ru: TranslationResources = {
   controlCenter: {
+    chats: "Чаты",
+    pending: "Запросы",
+    noPending: "Нет запросов на подтверждение",
+    messageTo: "Написать в {{provider}}",
+    all: "Все",
     newChat: "Новый чат с {{provider}}",
     newChatFailed: "Проверьте подключение к хосту",
     partial: "Повторяем синхронизацию недостающих чатов",

@@ -4,6 +4,11 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
   controlCenter: {
+    chats: "المحادثات",
+    pending: "بانتظار الرد",
+    noPending: "لا توجد طلبات معلقة",
+    messageTo: "مراسلة {{provider}}",
+    all: "الكل",
     newChat: "محادثة جديدة مع {{provider}}",
     newChatFailed: "تحقق من الاتصال بالمضيف",
     partial: "تجري إعادة مزامنة المحادثات الناقصة",

@@ -1,3 +1,4 @@
+import { isAgentOS } from "@/brand/mobile";
 import { AppearanceText } from "@/appearance/text";
 import { useDisclosureHold } from "@/agent-stream/disclosure";
 import { MessageAuthor, MessagePreview, MessageSender } from "@/components/user-message";
@@ -289,11 +290,12 @@ const userMessageStylesheet = StyleSheet.create((theme) => ({
     marginBottom: theme.spacing[4],
   },
   bubble: {
-    backgroundColor: theme.colors.surface3,
-    borderRadius: theme.borderRadius["2xl"],
-    borderTopRightRadius: theme.borderRadius.sm,
+    backgroundColor: isAgentOS ? theme.colors.surface1 : theme.colors.surface3,
+    borderRadius: isAgentOS ? 16 : theme.borderRadius["2xl"],
+    borderTopRightRadius: isAgentOS ? 16 : theme.borderRadius.sm,
+    borderBottomRightRadius: isAgentOS ? 3 : theme.borderRadius["2xl"],
     paddingHorizontal: theme.spacing[4],
-    paddingVertical: theme.spacing[4],
+    paddingVertical: isAgentOS ? theme.spacing[3] : theme.spacing[4],
     minWidth: 0,
     maxWidth: "100%",
     flexShrink: 1,

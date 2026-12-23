@@ -4,6 +4,11 @@ import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
   controlCenter: {
+    chats: "Discussions",
+    pending: "En attente",
+    noPending: "Aucune demande en attente",
+    messageTo: "Écrire à {{provider}}",
+    all: "Tous",
     newChat: "Nouvelle discussion avec {{provider}}",
     newChatFailed: "Vérifiez la connexion à l’hôte",
     partial: "Nouvelle tentative de synchronisation des discussions manquantes",

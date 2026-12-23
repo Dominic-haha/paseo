@@ -3,6 +3,11 @@ import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
   controlCenter: {
+    chats: "Chats",
+    pending: "Pending",
+    noPending: "Nothing awaiting approval",
+    messageTo: "Message {{provider}}",
+    all: "All",
     newChat: "New {{provider}} chat",
     newChatFailed: "Could not start a chat. Check the host connection.",
     partial: "Some chats are missing. Retrying automatically.",

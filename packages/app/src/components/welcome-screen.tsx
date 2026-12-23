@@ -1,3 +1,6 @@
+import { artwork } from "@/brand/art";
+import { isAgentOS } from "@/brand/mobile";
+import { Wordmark } from "@/brand/wordmark";
 import { useAddHost } from "@/hosts/add-host";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
@@ -264,9 +267,9 @@ export function WelcomeScreen() {
         testID="welcome-screen"
       >
         <View style={styles.content}>
-          <PaseoLogo size={96} />
+          {isAgentOS && artwork ? <Wordmark height={32} /> : <PaseoLogo size={96} />}
           <View style={styles.copyBlock}>
-            <Text style={styles.title}>{t("onboarding.title")}</Text>
+            <Text style={styles.title}>{isAgentOS ? "Agent OS" : t("onboarding.title")}</Text>
             <Text style={styles.subtitle}>{t("onboarding.subtitle")}</Text>
             {isNative ? (
               <Pressable style={styles.setupLink} onPress={handleOpenPaseoSite}>

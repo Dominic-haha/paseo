@@ -1,3 +1,5 @@
+import { artwork } from "@/brand/art";
+import { isAgentOS } from "@/brand/mobile";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useColorScheme, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
@@ -68,13 +70,21 @@ export function LaunchScreen() {
   return (
     <Animated.View
       pointerEvents={leaving ? "none" : "auto"}
-      style={[styles.screen, { backgroundColor: SPLASH_BACKGROUND[scheme] }, fadeStyle]}
+      style={[
+        styles.screen,
+        { backgroundColor: isAgentOS && artwork ? "#ffffff" : SPLASH_BACKGROUND[scheme] },
+        fadeStyle,
+      ]}
     >
-      <View style={styles.iconCircle}>
-        <View style={styles.logo}>
-          <PaseoLogo size={LOGO_SIZE} color="#ffffff" />
+      {isAgentOS && artwork ? (
+        <PaseoLogo size={176} />
+      ) : (
+        <View style={styles.iconCircle}>
+          <View style={styles.logo}>
+            <PaseoLogo size={LOGO_SIZE} color="#ffffff" />
+          </View>
         </View>
-      </View>
+      )}
     </Animated.View>
   );
 }

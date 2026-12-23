@@ -147,7 +147,12 @@ afterEach(async () => {
   store.setHostsAndSync([]);
   act(() => {
     useSessionStore.setState({ sessions: {} });
-    useSidebarViewStore.setState({ hostFilters: [], projectFilters: [], groupMode: "project" });
+    useSidebarViewStore.setState({
+      taskView: "agents",
+      hostFilters: [],
+      projectFilters: [],
+      groupMode: "project",
+    });
     useSidebarCollapsedSectionsStore.setState({ collapsedWorkspaces: false });
     useUsageSummaryLines.setState({ lines: 1 });
   });
@@ -524,7 +529,12 @@ async function mountCompactSidebar(): Promise<HTMLDivElement> {
   await expect.poll(() => Dimensions.get("window").width).toBe(390);
   await expect.poll(() => Dimensions.get("window").height).toBe(844);
   usePanelStore.getState().showMobileAgentList();
-  useSidebarViewStore.setState({ hostFilters: [], projectFilters: [], groupMode: "project" });
+  useSidebarViewStore.setState({
+    taskView: "workspaces",
+    hostFilters: [],
+    projectFilters: [],
+    groupMode: "project",
+  });
   useSidebarCollapsedSectionsStore.setState({ collapsedWorkspaces: false });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
@@ -684,7 +694,12 @@ async function mountDesktopSidebar(): Promise<HTMLDivElement> {
   await page.viewport(1280, 800);
   await expect.poll(() => Dimensions.get("window").width).toBe(1280);
   await expect.poll(() => Dimensions.get("window").height).toBe(800);
-  useSidebarViewStore.setState({ hostFilters: [], projectFilters: [], groupMode: "project" });
+  useSidebarViewStore.setState({
+    taskView: "workspaces",
+    hostFilters: [],
+    projectFilters: [],
+    groupMode: "project",
+  });
   useSidebarCollapsedSectionsStore.setState({ collapsedWorkspaces: false });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
@@ -1001,7 +1016,12 @@ describe("Cold-start compact sidebar loading states", () => {
     await page.viewport(390, 844);
     await expect.poll(() => Dimensions.get("window").width).toBe(390);
     usePanelStore.getState().showMobileAgentList();
-    useSidebarViewStore.setState({ hostFilters: [], projectFilters: [], groupMode: "project" });
+    useSidebarViewStore.setState({
+      taskView: "workspaces",
+      hostFilters: [],
+      projectFilters: [],
+      groupMode: "project",
+    });
     useSidebarCollapsedSectionsStore.setState({
       collapsedPinned: false,
       collapsedWorkspaces: false,
@@ -1086,7 +1106,12 @@ describe("Cold-start compact sidebar loading states", () => {
     await page.viewport(390, 844);
     await expect.poll(() => Dimensions.get("window").width).toBe(390);
     usePanelStore.getState().showMobileAgentList();
-    useSidebarViewStore.setState({ hostFilters: [], projectFilters: [], groupMode: "project" });
+    useSidebarViewStore.setState({
+      taskView: "workspaces",
+      hostFilters: [],
+      projectFilters: [],
+      groupMode: "project",
+    });
 
     const store = getHostRuntimeStore() as unknown as {
       setHostsAndSync: (hosts: HostProfile[]) => void;
@@ -1147,6 +1172,7 @@ describe("Cold-start compact sidebar loading states", () => {
     await expect.poll(() => Dimensions.get("window").width).toBe(390);
     usePanelStore.getState().showMobileAgentList();
     useSidebarViewStore.setState({
+      taskView: "workspaces",
       hostFilters: [COLD_HOST_ID],
       projectFilters: [],
       groupMode: "project",
