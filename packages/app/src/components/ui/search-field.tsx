@@ -1,6 +1,6 @@
+import { useInlineKeyboardProps } from "@/keyboard/inline-editor";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
-  Platform,
   Pressable,
   View,
   type NativeSyntheticEvent,
@@ -93,6 +93,7 @@ export const SearchField = forwardRef<EditingTextInputHandle, SearchFieldProps>(
     },
     ref,
   ) {
+    const keyboardProps = useInlineKeyboardProps();
     const inputRef = useRef<EditingTextInputHandle | null>(null);
     const setInputRef = useCallback(
       (handle: EditingTextInputHandle | null) => {
@@ -170,7 +171,7 @@ export const SearchField = forwardRef<EditingTextInputHandle, SearchFieldProps>(
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
-        {...(Platform.OS === "android" && { disableFullscreenUI: true })}
+        {...keyboardProps}
         autoFocus={autoFocus}
         onSubmitEditing={onSubmitEditing}
         trailing={trailingContent}

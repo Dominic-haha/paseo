@@ -1,3 +1,4 @@
+import { useInlineKeyboardProps } from "@/keyboard/inline-editor";
 import React, {
   useCallback,
   useImperativeHandle,
@@ -171,6 +172,7 @@ export function PromptEditor(props: PromptEditorProps): ReactElement {
     ],
     [appearance, fullscreen, maxHeight, minHeight, trailingInset],
   );
+  const keyboardProps = useInlineKeyboardProps();
   const usesIntrinsicHeight = Platform.OS === "android" && !fullscreen;
   const intrinsicHeight = useMemo(() => ({ minHeight, maxHeight }), [maxHeight, minHeight]);
 
@@ -199,7 +201,7 @@ export function PromptEditor(props: PromptEditorProps): ReactElement {
           textAlignVertical: "top" as const,
         })}
         multiline
-        disableFullscreenUI={Platform.OS === "android"}
+        {...keyboardProps}
         submitBehavior={reserveEnter ? "submit" : undefined}
         scrollEnabled
         editable={editable}
