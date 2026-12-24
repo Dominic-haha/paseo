@@ -1,4 +1,6 @@
-import { open, stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { open, stat, mkdir, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { appendedClaudeRecords } from "./transcript-history.js";
 import type { ClaudeReplayEntry } from "./subagents/replay-source.js";
@@ -8,6 +10,7 @@ interface DesktopTurn {
   sessionId: string;
   text: string;
   signal: AbortSignal;
+  localInbox?: boolean;
   deliver: () => Promise<void>;
   onRecord: (record: ClaudeReplayEntry) => Promise<void>;
 }
@@ -25,7 +28,7 @@ const uncertain = "Claude 桌面端尚未确认这条消息，请先查看原会
 // Claude Code can wrap --cloud delivery as a peer request. Only match the
 // exact outbound text for this turn. Never rewrite the native transcript,
 // expose unrelated metadata, or change Claude's permission handling.
-function matchPeerPrompt(entry: ClaudeReplayEntry, expected: string): ClaudeReplayEntry | null {
+function peerText(entry: ClaudeReplayEntry): string | null {
   const origin = entry.origin;
   if (
     entry.type !== "user" ||
@@ -43,10 +46,57 @@ function matchPeerPrompt(entry: ClaudeReplayEntry, expected: string): ClaudeRepl
   const suffix = "\n\nThis came from another Claude session";
   if (typeof body !== "string" || !body.startsWith(prefix)) throw new Error(uncertain);
   const end = body.lastIndexOf(suffix);
-  if (end < prefix.length || body.slice(prefix.length, end).trim() !== expected.trim()) {
-    throw new Error(uncertain);
-  }
+  if (end < prefix.length) throw new Error(uncertain);
+  return body.slice(prefix.length, end);
+}
+
+function matchPeerPrompt(entry: ClaudeReplayEntry, expected: string): ClaudeReplayEntry | null {
+  const text = peerText(entry);
+  if (text === null) return null;
+  if (text.trim() !== expected.trim()) throw new Error(uncertain);
   return { ...entry, isMeta: false, message: { ...entry.message, content: expected } };
+}
+
+// A live mobile prompt is a meta row on Claude's disk. Replaying without
+// that row breaks the acknowledged prompt prefix and hides every later turn.
+// Keep only a local receipt for confirmed echoes. Other peers stay synthetic.
+function receiptPath(entry: ClaudeReplayEntry, text: string) {
+  const home = process.env.PASEO_HOME;
+  if (
+    !home ||
+    process.env.MOODYTIGER_HISTORY_SYNC !== "1" ||
+    typeof entry.uuid !== "string" ||
+    typeof entry.sessionId !== "string"
+  )
+    return;
+  const digest = createHash("sha256")
+    .update(JSON.stringify([entry.sessionId, entry.uuid, text]))
+    .digest("hex");
+  const dir = join(home, "claude-deliveries");
+  return { dir, path: join(dir, digest) };
+}
+
+export async function rememberPeerDelivery(entry: ClaudeReplayEntry, expected: string) {
+  if (!matchPeerPrompt(entry, expected)) return;
+  const receipt = receiptPath(entry, expected);
+  if (!receipt) return;
+  await mkdir(receipt.dir, { recursive: true, mode: 0o700 });
+  await writeFile(receipt.path, "", { mode: 0o600, flag: "a" });
+}
+
+export async function replayDesktopPrompt(entry: ClaudeReplayEntry) {
+  try {
+    const body = peerText(entry);
+    if (!body) return entry;
+    for (const text of new Set([body, body.trim()])) {
+      const receipt = receiptPath(entry, text);
+      if (receipt && (await stat(receipt.path).catch(() => null))?.isFile())
+        return matchPeerPrompt(entry, text) ?? entry;
+    }
+  } catch {
+    // Unknown native framing must not make metadata visible as a user prompt.
+  }
+  return entry;
 }
 
 // A successful enqueue alone cannot prove which desktop thread processed a turn.
@@ -72,6 +122,7 @@ class DesktopReply {
     if (!this.accepted) {
       if (text === null) return false;
       if (text.trim() !== this.turn.text.trim()) throw new Error(uncertain);
+      if (record.isMeta) await rememberPeerDelivery(record, this.turn.text);
       this.accepted = true;
     } else if (text !== null) {
       if (this.settledAt) return true;
@@ -87,6 +138,11 @@ class DesktopReply {
 
   complete() {
     const elapsed = Date.now() - this.started;
+    if (!this.accepted && this.turn.localInbox && elapsed >= 12_000) {
+      throw new Error(
+        "Claude 尚未确认收取，消息可能暂存在电脑端。请查看原会话的权限提示，避免重复发送。",
+      );
+    }
     if (!this.accepted && elapsed >= 45_000) throw new Error(uncertain);
     if (elapsed > 60 * 60_000) throw new Error("请在 Claude 桌面端查看任务进度。");
     return this.settledAt > 0 && Date.now() - this.settledAt >= 650;

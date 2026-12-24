@@ -5,7 +5,8 @@ import {
   queueDesktopMessage,
   requireIdleDesktop,
 } from "./desktop-link.js";
-import { followDesktopTurn } from "./desktop-turn.js";
+import { sendToInbox, desktopInboxEnabled, findInbox, openInbox } from "./desktop-inbox.js";
+import { followDesktopTurn, replayDesktopPrompt } from "./desktop-turn.js";
 import { ClaudeResultMeter } from "./metrics.js";
 import { ClaudeRuntimeSafety } from "./runtime-safety.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
@@ -2992,14 +2993,66 @@ class ClaudeAgentSession implements AgentSession {
 
   private desktopAbort: AbortController | null = null;
 
+  private revealAfterTurn = false;
+  private openingDesktop?: Promise<void>;
+
+  private shouldSyncDesktop(options?: AgentRunOptions) {
+    return (
+      !!options?.clientMessageId &&
+      !this.config.internal &&
+      !this.wrap &&
+      !options.outputSchema &&
+      desktopInboxEnabled(claudeConfigDir(this.harnessEnvironment))
+    );
+  }
+
+  private async routeDesktopTurn(prompt: AgentPromptInput, options?: AgentRunOptions) {
+    this.revealAfterTurn = false;
+    const sessionId = this.claudeSessionId;
+    if (this.shouldSyncDesktop(options)) {
+      const live =
+        sessionId && (await findInbox(claudeConfigDir(this.harnessEnvironment), sessionId));
+      if (sessionId && live) return this.startDesktopTurn(sessionId, null, prompt, options);
+      // A just-opened desktop may not yet know its inbound permission mode.
+      // Let the native SDK finish this turn before revealing a dormant chat.
+      this.revealAfterTurn = true;
+      return;
+    }
+    if (!sessionId) return;
+    const remote = await desktopLink(sessionId);
+    if (remote) return this.startDesktopTurn(sessionId, remote, prompt, options);
+  }
+
+  // A conversation created on mobile has no native UUID until the SDK starts.
+  // Open it after a successful first turn, without sending the prompt twice.
+  private async revealConversation() {
+    await setImmediate();
+    const sessionId = this.claudeSessionId;
+    if (this.closed || !sessionId || !this.isRuntimeSafeToStop() || this.hasPendingWakeup()) return;
+    await this.retireQuery();
+    if (this.closed || sessionId !== this.claudeSessionId) return;
+    await openInbox({
+      sessionId,
+      configDir: claudeConfigDir(this.harnessEnvironment),
+      cwd: this.config.cwd,
+      signal: AbortSignal.timeout(18000),
+    });
+  }
+
   private async startDesktopTurn(
     sessionId: string,
-    remote: string,
+    remote: string | null,
     prompt: AgentPromptInput,
     options?: AgentRunOptions,
   ): Promise<{ turnId: string }> {
     const text = desktopText(prompt);
-    await requireIdleDesktop(claudeConfigDir(this.harnessEnvironment), sessionId);
+    if (!remote && this.query) {
+      if (!this.isRuntimeSafeToStop() || this.hasPendingWakeup())
+        throw new Error("Claude 仍在运行，请稍后发送。");
+      await this.retireQuery();
+    }
+    const configDir = claudeConfigDir(this.harnessEnvironment);
+    if (remote) await requireIdleDesktop(configDir, sessionId);
     const file = await this.resolveHistoryPath(sessionId);
     if (
       !file ||
@@ -3026,17 +3079,26 @@ class ClaudeAgentSession implements AgentSession {
     };
     this.notifySubscribers({ type: "turn_started", provider: "claude" });
     void followDesktopTurn({
+      localInbox: !remote,
       file,
       sessionId,
       text,
       signal: controller.signal,
       deliver: async () =>
-        queueDesktopMessage({
-          remote,
-          text,
-          binary: await this.resolveBinary(),
-          signal: controller.signal,
-        }),
+        remote
+          ? queueDesktopMessage({
+              remote,
+              text,
+              binary: await this.resolveBinary(),
+              signal: controller.signal,
+            })
+          : sendToInbox({
+              configDir,
+              sessionId,
+              cwd: this.config.cwd,
+              text,
+              signal: controller.signal,
+            }),
       onRecord: async (entry) => {
         for (const item of await this.convertHistoryEntry(entry)) {
           if (controller.signal.aborted || this.activeForegroundTurnId !== turnId) return;
@@ -3076,6 +3138,7 @@ class ClaudeAgentSession implements AgentSession {
     options?: AgentRunOptions,
   ): Promise<{ turnId: string }> {
     await this.ensureHistoryReady();
+    if (this.openingDesktop) await this.openingDesktop;
     if (this.closed) {
       throw new Error("Claude session is closed");
     }
@@ -3083,10 +3146,9 @@ class ClaudeAgentSession implements AgentSession {
       throw new Error("A foreground turn is already active");
     }
 
-    const sessionId = this.claudeSessionId;
-    if (sessionId && process.env.MOODYTIGER_HISTORY_SYNC === "1") {
-      const remote = await desktopLink(sessionId);
-      if (remote) return this.startDesktopTurn(sessionId, remote, prompt, options);
+    if (process.env.MOODYTIGER_HISTORY_SYNC === "1") {
+      const started = await this.routeDesktopTurn(prompt, options);
+      if (started) return started;
       if (this.closed || this.activeForegroundTurnId) {
         throw new Error("Claude session changed while preparing message");
       }
@@ -5246,6 +5308,20 @@ class ClaudeAgentSession implements AgentSession {
     }
 
     if (terminalSeen) {
+      if (
+        this.revealAfterTurn &&
+        this.activeForegroundTurnId &&
+        events.some((event) => event.type === "turn_completed")
+      ) {
+        this.openingDesktop = this.revealConversation()
+          .catch(() => {
+            this.logger.warn("Claude Desktop did not open after the first mobile turn");
+          })
+          .finally(() => {
+            this.openingDesktop = undefined;
+          });
+      }
+      this.revealAfterTurn = false;
       this.compactionMarkerOpen = false;
       if (this.activeForegroundTurnId) {
         this.activeForegroundTurnId = null;
@@ -6955,7 +7031,11 @@ class ClaudeAgentSession implements AgentSession {
   ): Promise<PersistedTimelineEntry[]> {
     const timeline: PersistedTimelineEntry[] = [];
     for await (const entry of entries) {
-      await this.ingestPersistedHistoryEntry(entry, timeline, replay, providerSubagentEvents);
+      const record =
+        entry.isMeta && entry.turnOrigin === "peer" && entry.sessionId === this.claudeSessionId
+          ? await replayDesktopPrompt(entry)
+          : entry;
+      await this.ingestPersistedHistoryEntry(record, timeline, replay, providerSubagentEvents);
     }
     return timeline;
   }

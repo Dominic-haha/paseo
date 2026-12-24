@@ -1,0 +1,193 @@
+import { lstat, readFile, readdir } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { spawnProcess } from "../../../../utils/spawn.js";
+
+const busy = "请等待 Claude 当前任务完成，并确认同一对话只在一个客户端运行。";
+const unavailable = "Claude 原会话尚未就绪，请检查电脑端的会话和权限提示。未自动重发。";
+
+export function desktopInboxEnabled(configDir: string) {
+  return (
+    process.platform === "darwin" &&
+    process.env.MOODYTIGER_HISTORY_SYNC === "1" &&
+    process.env.MOODYTIGER_CLAUDE_DESKTOP === "1" &&
+    configDir === join(homedir(), ".claude")
+  );
+}
+
+// Treat the registry as a hint. Only use the process's own private Claude inbox,
+// never a caller-provided socket, a title match or a remote session from history.
+const registration = z.object({
+  pid: z.number().int().positive(),
+  sessionId: z.string(),
+  entrypoint: z.string(),
+  status: z.string(),
+  messagingSocketPath: z.string().optional(),
+  peerProtocol: z.number().optional(),
+});
+
+export async function privateInbox(path: string, pid: number) {
+  const uid = process.getuid?.();
+  if (uid === undefined || !Number.isSafeInteger(pid) || pid <= 0) throw new Error(unavailable);
+  const root = ["/tmp/cc-socks", "/tmp/cc-socks-" + uid].find(
+    (dir) => path === join(dir, pid + ".sock"),
+  );
+  if (!root) throw new Error(unavailable);
+  const [dir, socket] = await Promise.all([lstat(root), lstat(path)]);
+  if (
+    !dir.isDirectory() ||
+    !socket.isSocket() ||
+    dir.uid !== uid ||
+    socket.uid !== uid ||
+    (dir.mode & 0o077) !== 0 ||
+    (socket.mode & 0o077) !== 0
+  )
+    throw new Error(unavailable);
+  return { path, pid, ino: socket.ino, dev: socket.dev };
+}
+
+async function readRegistration(path: string, pid: number, sessionId: string) {
+  let data: unknown;
+  try {
+    process.kill(pid, 0);
+    data = JSON.parse(await readFile(path, "utf8"));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ESRCH")
+    )
+      return;
+    throw new Error(unavailable, { cause: error });
+  }
+  if (!data || typeof data !== "object" || !("sessionId" in data) || data.sessionId !== sessionId)
+    return;
+  return data;
+}
+
+export async function findInbox(configDir: string, sessionId: string) {
+  const dir = join(configDir, "sessions");
+  const files = await readdir(dir, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    },
+  );
+  let desktop: z.infer<typeof registration> | undefined;
+  for (const file of files) {
+    if (!file.isFile() || !/^[1-9]\d{0,8}\.json$/.test(file.name)) continue;
+    const pid = Number.parseInt(file.name, 10);
+    const data = await readRegistration(join(dir, file.name), pid, sessionId);
+    if (!data) continue;
+    const parsed = registration.safeParse(data);
+    if (!parsed.success || parsed.data.pid !== pid || parsed.data.status !== "idle")
+      throw new Error(busy);
+    if (parsed.data.entrypoint === "sdk-cli") continue;
+    if (desktop || !["cli", "claude-desktop"].includes(parsed.data.entrypoint))
+      throw new Error(busy);
+    desktop = parsed.data;
+  }
+  if (!desktop) return;
+  if (!desktop.messagingSocketPath || desktop.peerProtocol !== 1) throw new Error(unavailable);
+  return privateInbox(desktop.messagingSocketPath, desktop.pid);
+}
+
+// --desktop accepts a session UUID only on a terminal. Give it a short-lived
+// PTY with no user input. The message is never part of this command.
+async function openDesktop(sessionId: string, cwd: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const child = spawnProcess(
+    "/usr/bin/script",
+    ["-q", "/dev/null", join(homedir(), ".local/bin/claude"), "--desktop", "--resume", sessionId],
+    {
+      cwd,
+      signal,
+      stdio: "ignore",
+      shell: false,
+      timeout: 10000,
+    },
+  );
+  return new Promise<boolean>((resolve) => {
+    child.once("error", () => resolve(false));
+    child.once("close", (code) => resolve(code === 0));
+  });
+}
+
+type Inbox = Awaited<ReturnType<typeof privateInbox>>;
+export async function waitForInbox(input: {
+  sessionId: string;
+  cwd: string;
+  signal: AbortSignal;
+  lookup: () => Promise<Inbox | undefined>;
+  launch?: typeof openDesktop;
+}) {
+  const { sessionId, cwd, signal, lookup, launch = openDesktop } = input;
+  signal.throwIfAborted();
+  if (!z.string().uuid().safeParse(sessionId).success) throw new Error(unavailable);
+  const active = await lookup();
+  if (active) return active;
+  const opened = await launch(sessionId, cwd, signal);
+  for (let i = 0; i < (opened ? 48 : 4); i++) {
+    await delay(250, undefined, { signal });
+    const next = await lookup();
+    if (next) return next;
+  }
+  throw new Error(unavailable);
+}
+
+export function openInbox(input: {
+  sessionId: string;
+  cwd: string;
+  configDir: string;
+  signal: AbortSignal;
+}) {
+  return waitForInbox({ ...input, lookup: () => findInbox(input.configDir, input.sessionId) });
+}
+
+export async function sendToInbox(input: {
+  configDir: string;
+  sessionId: string;
+  cwd: string;
+  signal: AbortSignal;
+  text: string;
+}) {
+  const { signal, text } = input;
+  const lookup = () => findInbox(input.configDir, input.sessionId);
+  const target = await openInbox(input);
+  signal.throwIfAborted();
+  // A failed write or a held message is ambiguous. Never fall through to
+  // another writer. Claude enforces its normal peer approval policy.
+  await new Promise<void>((resolve, reject) => {
+    const socket = createConnection({ path: target.path, signal });
+    const fail = () => {
+      socket.destroy();
+      reject(new Error(unavailable));
+    };
+    socket.once("error", fail);
+    socket.setTimeout(3000, fail);
+    socket.once("connect", () => {
+      void lookup().then((current) => {
+        if (
+          signal.aborted ||
+          socket.destroyed ||
+          !current ||
+          current.pid !== target.pid ||
+          current.ino !== target.ino ||
+          current.dev !== target.dev ||
+          current.path !== target.path
+        )
+          return fail();
+        return socket.end(
+          JSON.stringify({ type: "user", message: { role: "user", content: text } }) + "\n",
+          () => {
+            socket.destroy();
+            resolve();
+          },
+        );
+      }, fail);
+    });
+  });
+}

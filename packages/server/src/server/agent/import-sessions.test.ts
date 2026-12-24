@@ -867,7 +867,7 @@ function makeStoredProviderSession(input: {
   };
 }
 
-function watchProviderHistory() {
+function watchProviderHistory(provider = "codex") {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-05-01T00:00:00Z"));
   const storage = {
@@ -883,7 +883,11 @@ function watchProviderHistory() {
   let stamp = Date.now();
   // The host marks agents closed on startup, after the external turn.
   const recovered = {
-    get: async (id: string) => ({ ...(await storage.get(id)), updatedAt: "2026-05-02T00:00:00Z" }),
+    get: async (id: string) => ({
+      ...(await storage.get(id)),
+      provider,
+      updatedAt: "2026-05-02T00:00:00Z",
+    }),
   };
   const list = vi.fn(async () =>
     makeImportableSessionsResult(
@@ -993,6 +997,31 @@ test("the first reconnect page can use a recent complete catalog while refreshin
   await watcher.catalog();
   await vi.advanceTimersByTimeAsync(20000);
   expect(watcher.catalog(200)).toBe(watcher.catalog());
+});
+
+test("Claude returns a settled turn promptly without blocking on the full directory", async () => {
+  const { watcher, list, sync, advanceStamp } = watchProviderHistory("claude");
+  list.mockImplementationOnce(() => new Promise(() => {}));
+  void watcher.catalog();
+  const release = watcher.watch(["one"]);
+  await vi.advanceTimersByTimeAsync(1150);
+  expect(sync).toHaveBeenCalledTimes(1);
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(2600);
+  expect(sync).toHaveBeenCalledTimes(2);
+  release();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("secure hello prewarming preserves the last complete single page until refresh settles", async () => {
+  const { watcher, list } = watchProviderHistory();
+  const first = await watcher.catalog();
+  await vi.advanceTimersByTimeAsync(20000);
+  list.mockImplementationOnce(() => new Promise(() => {}));
+  void watcher.catalog();
+  expect(await watcher.catalog(200)).toBe(first);
+  watcher.invalidateCatalog();
+  expect(await watcher.catalog(200)).not.toBe(first);
 });
 
 test("automatic history shares provider scans, waits for stable native handles and releases each reader", async () => {

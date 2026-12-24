@@ -2510,6 +2510,8 @@ async function assemblePaseoDaemon({
                   },
                   async (secured) => {
                     if (!wsServer) throw new Error("WebSocket server is not ready");
+                    // Overlap catalog discovery with the encrypted client hello.
+                    void agentManager.providerHistorySync?.catalog();
                     await wsServer.attachExternalSocket(secured.socket, {
                       ...metadata,
                       transport: "relay",

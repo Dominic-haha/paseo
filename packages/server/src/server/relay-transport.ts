@@ -49,8 +49,9 @@ const CONTROL_PING_INTERVAL_MS = 10_000;
 const CONTROL_STALE_TIMEOUT_MS = 30_000;
 const CONTROL_READY_TIMEOUT_MS = 8_000;
 // The relay nudges at 10s and resets the shared control channel at 15s.
-// Leave room for one full handshake after a stalled initial connection.
-const FIRST_DATA_OPEN_MS = 3_500;
+// Two bounded probes leave time for a final connection before the relay resets.
+// Retry only pre-attach failures, never an established data stream.
+const DATA_OPEN_MS = [3000, 3500, 8000] as const;
 const RELAY_WEBSOCKET_OPTIONS = {
   handshakeTimeout: 10_000,
   perMessageDeflate: false,
@@ -172,6 +173,15 @@ export function startRelayTransport({
     const socket = createWebSocket(url);
     controlWs = socket;
     let controlConnected = false;
+    // A stalled first TLS connection otherwise consumes the whole ten-second
+    // handshake budget. Subsequent attempts keep the full slow-network budget.
+    if (reconnectAttempt === 0) {
+      controlReadyTimeout = setTimeout(() => {
+        if (stopped || controlWs !== socket || socket.readyState !== WebSocket.CONNECTING) return;
+        relayLogger.warn({ connectionId }, "relay_control_open_timeout_terminating");
+        socket.terminate();
+      }, 4000);
+    }
 
     const markControlReady = () => {
       if (controlWs !== socket) return;
@@ -342,7 +352,7 @@ export function startRelayTransport({
     }, delayMs);
   };
 
-  const ensureClientDataSocket = (connectionId: string, retry = false): void => {
+  const ensureClientDataSocket = (connectionId: string, attempt = 0): void => {
     if (stopped) return;
     if (!connectionId) return;
     if (dataSockets.has(connectionId)) return;
@@ -359,20 +369,17 @@ export function startRelayTransport({
 
     let attached = false;
     const openingControl = controlWs;
-    const openTimeout = setTimeout(
-      () => {
-        if (stopped) return;
-        if (dataSockets.get(connectionId) !== socket || socket.readyState !== WebSocket.CONNECTING)
-          return;
-        relayLogger.warn({ connectionId, retry }, "relay_data_open_timeout_terminating");
-        try {
-          socket.terminate();
-        } catch {
-          // ignore
-        }
-      },
-      retry ? 15_000 : FIRST_DATA_OPEN_MS,
-    );
+    const openTimeout = setTimeout(() => {
+      if (stopped) return;
+      if (dataSockets.get(connectionId) !== socket || socket.readyState !== WebSocket.CONNECTING)
+        return;
+      relayLogger.warn({ connectionId, attempt }, "relay_data_open_timeout_terminating");
+      try {
+        socket.terminate();
+      } catch {
+        // ignore
+      }
+    }, DATA_OPEN_MS[attempt]);
 
     socket.on("open", () => {
       clearTimeout(openTimeout);
@@ -400,13 +407,13 @@ export function startRelayTransport({
         // reconnect a client removed by the relay while opening.
         if (
           !attached &&
-          !retry &&
+          attempt + 1 < DATA_OPEN_MS.length &&
           code === 1006 &&
           !stopped &&
           controlWs === openingControl &&
           controlWs?.readyState === WebSocket.OPEN
         ) {
-          ensureClientDataSocket(connectionId, true);
+          ensureClientDataSocket(connectionId, attempt + 1);
         }
       }
     });

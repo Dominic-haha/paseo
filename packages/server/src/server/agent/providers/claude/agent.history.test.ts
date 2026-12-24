@@ -6,7 +6,8 @@ import { collectSessionTurnEvents } from "../test-utils/session-stream-adapter.j
 import { join } from "node:path";
 import { vi } from "vitest";
 import { desktopText, desktopLink, queueDesktopMessage } from "./desktop-link.js";
-import { followDesktopTurn } from "./desktop-turn.js";
+import { findInbox, privateInbox, waitForInbox } from "./desktop-inbox.js";
+import { followDesktopTurn, replayDesktopPrompt, rememberPeerDelivery } from "./desktop-turn.js";
 import { describe, expect, test } from "vitest";
 
 import { ClaudeAgentClient, extractUserMessageText } from "./agent.js";
@@ -157,6 +158,89 @@ describe("desktop handoff", () => {
     controller.abort();
     await expect(followDesktopTurn({ ...input, signal: controller.signal })).rejects.toThrow();
     expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  test("a replay restores only confirmed mobile echoes in the same native conversation", async ({
+    onTestFinished,
+  }) => {
+    const dir = await createTempDir("mt-receipts-");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    vi.stubEnv("PASEO_HOME", dir);
+    vi.stubEnv("MOODYTIGER_HISTORY_SYNC", "1");
+    const entry = {
+      sessionId,
+      uuid: "peer-id",
+      type: "user",
+      turnOrigin: "peer",
+      isMeta: true,
+      origin: { kind: "peer" },
+      message: {
+        content:
+          "Another Claude session sent a message:\n" +
+          text +
+          "\n\nThis came from another Claude session — test",
+      },
+    };
+    expect(await replayDesktopPrompt(entry)).toBe(entry);
+    await expect(rememberPeerDelivery(entry, "other")).rejects.toThrow();
+    await rememberPeerDelivery(entry, text);
+    expect(await replayDesktopPrompt(entry)).toMatchObject({
+      isMeta: false,
+      message: { content: text },
+    });
+    for (const changed of [
+      { sessionId: "different" },
+      { uuid: "new" },
+      { message: { content: entry.message.content.replace(text, "other") } },
+      { origin: { kind: "other" } },
+    ]) {
+      const unrelated = { ...entry, ...changed };
+      expect(await replayDesktopPrompt(unrelated)).toBe(unrelated);
+    }
+  });
+
+  test("a cold desktop opens the exact UUID once, an active one needs no launch", async () => {
+    const signal = new AbortController().signal;
+    const target = { path: "private", pid: 12, ino: 34, dev: 56 };
+    const lookup = vi
+      .fn(async () => target as typeof target | undefined)
+      .mockResolvedValueOnce(undefined);
+    const launch = vi.fn(async () => true);
+    const input = { sessionId, cwd: "/example", lookup, launch, signal };
+    expect(await waitForInbox(input)).toBe(target);
+    expect(await waitForInbox(input)).toBe(target);
+    expect(launch).toHaveBeenCalledExactlyOnceWith(sessionId, "/example", signal);
+    await expect(waitForInbox({ ...input, sessionId: "--help" })).rejects.toThrow();
+    await expect(waitForInbox({ ...input, signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not direct a message to another session, a busy writer or an arbitrary socket", async () => {
+    const dir = await createTempDir("mt-inbox-");
+    const registry = join(dir, "sessions");
+    await mkdir(registry);
+    const register = (status: string, pid = process.pid) =>
+      writeFile(
+        join(registry, process.pid + ".json"),
+        JSON.stringify({
+          entrypoint: "claude-desktop",
+          sessionId,
+          pid,
+          status,
+          messagingSocketPath: join(dir, "other.sock"),
+          peerProtocol: 1,
+        }),
+      );
+    await register("busy");
+    expect(await findInbox(dir, remote)).toBeUndefined();
+    await expect(findInbox(dir, sessionId)).rejects.toThrow("等待");
+    await register("idle", process.ppid);
+    await expect(findInbox(dir, sessionId)).rejects.toThrow("等待");
+    await register("idle");
+    await expect(findInbox(dir, sessionId)).rejects.toThrow("未就绪");
+    await expect(privateInbox("/tmp/cc-socks/1.sock", 2)).rejects.toThrow();
   });
 
   test("routes only by explicit host binding and verifies the CLI receipt against that destination", async ({

@@ -19,6 +19,7 @@ interface HistorySyncOptions {
 
 interface Watch {
   readers: number;
+  provider?: string;
   handle?: string;
   applied?: number;
   pending?: number;
@@ -28,23 +29,30 @@ const CATALOG_FRESH_MS = 15_000;
 const RECONNECT_CATALOG_MS = 90_000;
 const POLL_MS = 12000;
 const SETTLE_MS = 4000;
+const CLAUDE_POLL_MS = 1800;
+const CLAUDE_SETTLE_MS = 800;
 
 // A timeline subscription already follows navigation, reconnects and split
 // panes. Multiple readers share one provider scan and one mutation per chat.
 export class ProviderHistorySync {
   private readonly watches = new Map<string, Watch>();
   private readonly listings = new Map<string, Promise<Map<string, number>>>();
+  private ready?: {
+    listing: Awaited<ReturnType<HistorySyncOptions["list"]>>;
+    at: number;
+  };
   private index?: {
     expires: number;
     request: ReturnType<HistorySyncOptions["list"]>;
-    completeSize?: number;
   };
   private timer?: ReturnType<typeof setTimeout>;
   private scanning = false;
+  private nextOtherScan = 0;
   constructor(private readonly options: HistorySyncOptions) {}
 
   invalidateCatalog() {
     this.index = undefined;
+    this.ready = undefined;
   }
 
   // Coalesce the startup scan, tablet reconnects and all pages of one read.
@@ -53,7 +61,16 @@ export class ProviderHistorySync {
   catalog(reconnectPageSize = 0) {
     const previous = this.index;
     const now = Date.now();
-    if (previous && previous.expires > now) return previous.request;
+    const cached = this.ready;
+    const fast =
+      cached &&
+      cached.listing.sessions.length > 0 &&
+      cached.listing.sessions.length <= reconnectPageSize &&
+      now - cached.at <= RECONNECT_CATALOG_MS;
+    if (previous && previous.expires > now) {
+      if (fast && previous.expires === Infinity) return Promise.resolve(cached.listing);
+      return previous.request;
+    }
     const request = this.options.list({
       limit: Number.MAX_SAFE_INTEGER,
       metadataOnly: true,
@@ -64,7 +81,8 @@ export class ProviderHistorySync {
     void request.then(
       (listing) => {
         index.expires = Date.now() + CATALOG_FRESH_MS;
-        if (!listing.providerErrors.length) index.completeSize = listing.sessions.length;
+        if (this.index === index)
+          this.ready = listing.providerErrors.length ? undefined : { listing, at: Date.now() };
         return index;
       },
       () => {
@@ -74,14 +92,7 @@ export class ProviderHistorySync {
     );
     // A new connection can paint the recent directory while slow providers
     // start. Never mix pages, serve partial results or delay the next poll.
-    if (
-      previous &&
-      previous.completeSize &&
-      previous.completeSize <= reconnectPageSize &&
-      now - previous.expires + CATALOG_FRESH_MS <= RECONNECT_CATALOG_MS
-    ) {
-      return previous.request;
-    }
+    if (fast) return Promise.resolve(cached.listing);
     return request;
   }
 
@@ -93,6 +104,7 @@ export class ProviderHistorySync {
       this.watches.set(id, watch);
       owned.set(id, watch);
     }
+    this.nextOtherScan = 0;
     this.schedule(350);
     return () => {
       for (const [id, watch] of owned) {
@@ -140,14 +152,15 @@ export class ProviderHistorySync {
         limit: 50,
         metadataOnly: true,
       })
-      .then(async ({ sessions }) => {
+      .then(({ sessions }) => {
         const activity = new Map(
           sessions.map((s) => [s.providerHandleId, s.lastActivityAt.getTime()]),
         );
         // A newly opened older chat can predate the fast activity window.
         // Keep the fresh window authoritative for prompt admission.
-        if (this.index) {
-          for (const row of (await this.index.request).sessions) {
+        // An unrelated slow provider must never hold up a live chat.
+        if (this.ready) {
+          for (const row of this.ready.listing.sessions) {
             if (
               row.provider === provider &&
               !row.nativeArchived &&
@@ -185,6 +198,7 @@ export class ProviderHistorySync {
 
   private async tick() {
     this.scanning = true;
+    let claudeDelay = POLL_MS;
     try {
       const groups = new Map<string, Array<{ target: HistoryTarget; watch: Watch }>>();
       for (const [agentId, watch] of this.watches) {
@@ -195,8 +209,12 @@ export class ProviderHistorySync {
         group.push({ target, watch });
         groups.set(provider, group);
       }
+      const scanOthers = Date.now() >= this.nextOtherScan;
+      if (scanOthers) this.nextOtherScan = Date.now() + POLL_MS;
       await Promise.all(
         Array.from(groups, async ([provider, group]) => {
+          if (provider === "claude") claudeDelay = CLAUDE_POLL_MS;
+          else if (!scanOthers) return;
           try {
             const activity = await this.activity(provider);
             for (const { target, watch } of group) {
@@ -221,8 +239,12 @@ export class ProviderHistorySync {
       this.options.onFailure();
     } finally {
       this.scanning = false;
-      const pending = [...this.watches.values()].some((w) => w.pending !== undefined);
-      this.schedule(pending ? SETTLE_MS : POLL_MS);
+      for (const watch of this.watches.values()) {
+        if (watch.pending === undefined) continue;
+        if (watch.provider === "claude") claudeDelay = CLAUDE_SETTLE_MS;
+        else this.nextOtherScan = Math.min(this.nextOtherScan, Date.now() + SETTLE_MS);
+      }
+      this.schedule(Math.min(claudeDelay, Math.max(350, this.nextOtherScan - Date.now())));
     }
   }
 
@@ -243,7 +265,9 @@ export class ProviderHistorySync {
     }
     // A writer may still be streaming. Require the same change twice, then
     // let the adapter replay a complete turn before advancing the cursor.
-    if (!sending && (watch.pending !== stamp || Date.now() - stamp < SETTLE_MS)) {
+    watch.provider = target.provider;
+    const settle = target.provider === "claude" ? CLAUDE_SETTLE_MS : SETTLE_MS;
+    if (!sending && (watch.pending !== stamp || Date.now() - stamp < settle)) {
       watch.pending = stamp;
       return;
     }
