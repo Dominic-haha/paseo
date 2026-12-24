@@ -1,3 +1,4 @@
+import { observeBackgroundSync } from "./background-sync";
 import type { RecentProviderSessionDescriptorPayload as NativeChat } from "@getpaseo/protocol/messages";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useEffect } from "react";
@@ -31,8 +32,14 @@ export function useNativeChatSync(serverId: string, client: DaemonClient) {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let loading = false;
-    const refresh = async () => {
-      if (loading || abort.signal.aborted || AppState.currentState === "background") return;
+    let resumePending = false;
+    const refresh = async (background = false) => {
+      if (
+        loading ||
+        abort.signal.aborted ||
+        (!background && AppState.currentState === "background")
+      )
+        return;
       loading = true;
       clearTimeout(timer);
       try {
@@ -54,17 +61,27 @@ export function useNativeChatSync(serverId: string, client: DaemonClient) {
         }
       } finally {
         loading = false;
-        if (!abort.signal.aborted) timer = setTimeout(() => void refresh(), 25000);
+        if (!abort.signal.aborted) {
+          if (resumePending && AppState.currentState === "active") {
+            resumePending = false;
+            void refresh();
+          } else {
+            timer = setTimeout(() => void refresh(), 25000);
+          }
+        }
       }
     };
     void refresh();
+    const background = observeBackgroundSync(() => void refresh(true));
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refresh();
+      resumePending = state === "active" && loading;
+      if (state === "active" && !loading) void refresh();
     });
     return () => {
       abort.abort();
       clearTimeout(timer);
       subscription.remove();
+      background?.remove();
       const next = new Map(useNativeChats.getState());
       next.delete(serverId);
       useNativeChats.setState(next, true);

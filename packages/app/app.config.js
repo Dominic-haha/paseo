@@ -164,6 +164,7 @@ function resolveDistribution({
     version: preview ?? version,
     iosPreview: Boolean(iosPreview),
     iosPersonalTeam: Boolean(iosPreview) && process.env.MOODYTIGER_IOS_PERSONAL_TEAM === "1",
+    messagingPlugins: androidPreview ? ["./modules/mt-background-sync/app.plugin"] : [],
     permissions: androidPreview
       ? [...permissions, "android.permission.REQUEST_INSTALL_PACKAGES"]
       : permissions,
@@ -221,15 +222,16 @@ module.exports = ({ config } = {}) => {
 
   const iosPreviewVersion = readTrimmedEnv("MOODYTIGER_IOS_VERSION");
   const buildProfile = resolveBuildProfile(isFdroidBuild, Boolean(iosPreviewVersion));
-  const { variant, version, permissions, iosPreview, iosPersonalTeam } = resolveDistribution({
-    appVariant,
-    isFdroidBuild,
-    isMobileNightly,
-    isAndroidNightly,
-    version: nightlyVersionInput,
-    permissions: buildProfile.androidPermissions,
-    iosPreview: iosPreviewVersion,
-  });
+  const { variant, version, permissions, iosPreview, iosPersonalTeam, messagingPlugins } =
+    resolveDistribution({
+      appVariant,
+      isFdroidBuild,
+      isMobileNightly,
+      isAndroidNightly,
+      version: nightlyVersionInput,
+      permissions: buildProfile.androidPermissions,
+      iosPreview: iosPreviewVersion,
+    });
   const appConfigVersion = getAppConfigVersion(version, {
     iosNightly: isIosNightly,
     androidNightly: isAndroidNightly,
@@ -278,6 +280,7 @@ module.exports = ({ config } = {}) => {
       [withAndroidAsyncStorageSize, 64],
       ...buildProfile.cameraPlugins,
       withAndroidOptionalCamera,
+      ...messagingPlugins,
       ["expo-splash-screen", mobileArt.splash(variant)],
       withAndroidSplashWindowBackground,
       withAndroidTransparentNavigationBar,

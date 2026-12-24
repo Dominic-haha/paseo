@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "ios"],
+  "android": { "modules": ["com.moodytiger.sync.MTBackgroundSyncModule"] },
+  "ios": { "modules": ["MTBackgroundSyncModule"] }
+}

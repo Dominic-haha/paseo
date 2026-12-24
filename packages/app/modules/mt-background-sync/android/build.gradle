@@ -1,0 +1,19 @@
+apply plugin: 'com.android.library'
+
+group = 'com.moodytiger.sync'
+version = '0.1.0'
+
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useCoreDependencies()
+useExpoPublishing()
+useDefaultAndroidSdkVersions()
+
+android {
+  namespace "com.moodytiger.sync"
+}
+
+dependencies {
+  implementation "androidx.core:core-ktx:1.15.0"
+}

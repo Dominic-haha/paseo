@@ -1,0 +1,5 @@
+<resources>
+  <string name="mt_sync_title">MT Relay · 后台同步</string>
+  <string name="mt_sync_body">保持与电脑的会话连接</string>
+  <string name="mt_sync_stop">暂停至下次打开</string>
+</resources>

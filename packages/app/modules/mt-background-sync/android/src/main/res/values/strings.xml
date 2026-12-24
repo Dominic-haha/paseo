@@ -1,0 +1,5 @@
+<resources>
+  <string name="mt_sync_title">MT Relay · Message sync</string>
+  <string name="mt_sync_body">Keeping conversations connected to your computer</string>
+  <string name="mt_sync_stop">Pause until next open</string>
+</resources>

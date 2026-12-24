@@ -1,3 +1,4 @@
+import { useBackgroundSync } from "@/hooks/background-sync";
 import { useNativeChatSync } from "@/hooks/use-native-chats";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
@@ -230,6 +231,8 @@ function ConnectedHostBootstrap({
 
 function HostSessionManager() {
   const hosts = useHosts();
+  const connectedHost = useEarliestOnlineHostServerId();
+  useBackgroundSync(hosts.length > 0, connectedHost !== null);
 
   if (hosts.length === 0) {
     return null;

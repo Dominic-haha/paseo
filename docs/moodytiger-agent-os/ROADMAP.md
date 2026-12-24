@@ -101,3 +101,11 @@ For maintainers, use the [Android preview release instructions](../android.md#mo
 3. Send a prompt. Trigger a permission request and verify acceptance and denial from the tablet against the host timeline.
 4. Switch from Wi-Fi to a separate hotspot. Verify the offline host's cached work leaves the live counts. Check the restored directory, timeline and pending requests against Desktop after reconnecting.
 5. Revoke the device and verify access stops. Record the OS, build revision, connection path and results before marking M2 or M3 complete.
+
+### MT Relay 0.22.12 background delivery
+
+A connected Android preview starts a foreground service for cross-device messages. It shares the app's existing connection and requests a directory refresh every 30 seconds while the activity is hidden. Pause it from the notification until the next foreground visit. Removing the task stops the service. Battery management, process eviction and loss of network connectivity can interrupt delivery.
+
+The personal iOS build requests a single UIKit background task on leaving the foreground. It ends on return, at system expiration, or after 22 seconds, whichever happens first. There is no APNs entitlement in this build. After suspension the host continues recording turns. On return the client checks the connection, verifies visible chat cursors and refreshes the directory, including a follow-up refresh if an old request is still in flight.
+
+For a live desktop view, serve the matching app web export with the host's built-in web UI on loopback. Both clients then subscribe to the same host. A separate desktop provider can retain its own session cursor across tab changes, particularly after context compaction. Never change the provider's cursor or replay an unanswered-looking prompt to force a refresh.
