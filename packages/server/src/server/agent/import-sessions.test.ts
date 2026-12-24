@@ -868,7 +868,7 @@ function makeStoredProviderSession(input: {
   };
 }
 
-function watchProviderHistory(provider = "codex") {
+function watchProviderHistory(provider = "codex", backgroundClaudeIds?: () => Promise<string[]>) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-05-01T00:00:00Z"));
   const storage = {
@@ -902,7 +902,13 @@ function watchProviderHistory(provider = "codex") {
   );
   const sync = vi.fn(async () => true);
   const onFailure = vi.fn();
-  const watcher = new ProviderHistorySync({ storage: recovered, list, sync, onFailure });
+  const watcher = new ProviderHistorySync({
+    storage: recovered,
+    list,
+    sync,
+    onFailure,
+    backgroundClaudeIds,
+  });
   onTestFinished(() => {
     watcher.stop();
     vi.useRealTimers();
@@ -2374,6 +2380,27 @@ test("a cold automatic directory can show ready providers without caching an inc
   expect(await background).toBe(full);
   expect(await watcher.catalog(200)).toBe(full);
   expect(list).toHaveBeenCalledOnce();
+});
+
+test("Claude tracks stable changes without a mobile reader and stops after shutdown", async () => {
+  const ids = ["one", "archived"];
+  const { watcher, advanceStamp, sync, list } = watchProviderHistory("claude", async () => ids);
+  await vi.advanceTimersByTimeAsync(2800);
+  expect(sync).toHaveBeenCalledOnce();
+  const release = watcher.watch(["one"]);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(sync).toHaveBeenCalledOnce();
+  release();
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sync).toHaveBeenCalledTimes(2);
+  ids.length = 0;
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(3500);
+  expect(sync).toHaveBeenCalledTimes(2);
+  watcher.stop();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(list).toHaveBeenCalled();
 });
 
 test("Codex desktop sync waits for a stable revision and releases its watcher", async () => {

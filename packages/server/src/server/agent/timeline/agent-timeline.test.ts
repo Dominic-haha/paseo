@@ -1485,6 +1485,70 @@ describe.each(TIMELINE_CONTRACT_BACKENDS)("provider history over a $name backend
     return { backend, timeline };
   }
 
+  it("joins a late Claude desktop reply once and commits the receipt with the reply", async () => {
+    const desktop = (e: TimelineEntry, sec = 0): TimelineEntry => ({
+      ...e,
+      provider: "claude",
+      timestamp: new Date(1700000000000 + sec * 1000).toISOString(),
+    });
+    const error = desktop(
+      reply("[System Error] Claude 桌面端尚未确认这条消息，请先查看原会话，避免重复发送。"),
+      12,
+    );
+    const { timeline, backend } = await owned([
+      prompt("first"),
+      reply("First"),
+      desktop(submitted("other")),
+      error,
+      desktop(submitted("late")),
+      error,
+    ]);
+    const options = { claudeDesktop: true };
+    const native = desktop(promptText("uuid", "late"), 2);
+    const prefix = [prompt("first"), reply("First")];
+    const response = desktop(reply("Recovered"), 4);
+    const history = [...prefix, native, response];
+    for (const invalid of [
+      [...prefix, native],
+      [...prefix, desktop(promptText("uuid", "wrong")), response],
+      [...prefix, desktop(promptText("uuid", "late"), 61), response],
+      [...prefix, native, response, desktop(promptText("other", "late")), response],
+      [prompt("different"), reply("First"), native, response],
+    ])
+      expect(await timeline.reconcileProviderHistory(scope, invalid, options)).toMatchObject({
+        kind: "diverged",
+      });
+    expect(await timeline.reconcileProviderHistory(scope, history)).toMatchObject({
+      kind: "diverged",
+    });
+    backend.failNextAppend = true;
+    await expect(timeline.reconcileProviderHistory(scope, history, options)).rejects.toThrow(
+      "disk full",
+    );
+    expect((await timeline.readRows(scope)).at(-2)?.providerMessageId).toBeUndefined();
+    expect(await timeline.reconcileProviderHistory(scope, history, options)).toMatchObject({
+      kind: "appended",
+    });
+    expect(
+      (await timeline.readRows(scope)).find(
+        (r) => r.item.type === "user_message" && r.item.text === "late",
+      )?.providerMessageId,
+    ).toBe("uuid");
+    expect(await timeline.reconcileProviderHistory(scope, history, options)).toMatchObject({
+      kind: "unchanged",
+    });
+    expect(
+      await timeline.reconcileProviderHistory(
+        scope,
+        [...history, prompt("next"), reply("OK")],
+        options,
+      ),
+    ).toMatchObject({ kind: "appended" });
+    const all = texts(await timeline.readRows(scope)).join(" ");
+    expect(all.split("Recovered")).toHaveLength(2);
+    expect(all.split("late")).toHaveLength(2);
+  });
+
   it("imports history into a scope that has none, once", async () => {
     const timeline = new AgentTimeline(new DeferredTimelineBackend(create()));
     const history = [prompt("a"), reply("A"), prompt("b"), reply("B")];

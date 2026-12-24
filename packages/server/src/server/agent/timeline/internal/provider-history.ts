@@ -1,9 +1,9 @@
 import type { ProjectedTimelineRow } from "../../timeline-projection.js";
-import type { TimelineEntry, TimelinePrompt } from "./backend.js";
+import type { DeliveryReceipt, TimelineEntry, TimelinePrompt } from "./backend.js";
 
 export type ProviderHistoryPlan =
   | { kind: "unchanged" }
-  | { kind: "append"; entries: TimelineEntry[] }
+  | { kind: "append"; entries: TimelineEntry[]; receipt?: DeliveryReceipt }
   | { kind: "diverged"; reason: string };
 
 interface Prompt {
@@ -27,6 +27,7 @@ export function planProviderHistory(input: {
   prompts: readonly TimelinePrompt[];
   provider: readonly TimelineEntry[];
   activeSegmentStartSeq?: number;
+  claudeDesktop?: boolean;
   /** Only for automatic replay after verifying the same native session. */
   acpReplay?: "copilot" | "mistral-vibe";
 }): ProviderHistoryPlan {
@@ -79,10 +80,92 @@ export function planProviderHistory(input: {
   const next = provider[owned.prompts.length];
   if (!next) return { kind: "unchanged" };
   if (owned.trailingUndeliveredPrompt) {
+    if (input.claudeDesktop && !segmentStart) {
+      const repair = recoverDesktopReply(segmentRows, input.provider, provider, next);
+      if (repair) return repair;
+    }
     return { kind: "diverged", reason: "A prompt the provider did not receive is last" };
   }
   return { kind: "append", entries: input.provider.slice(next.start) };
 }
+
+// A timed-out Desktop handoff can complete after the local failure was
+// recorded. Only join the exact last submission to the next native turn,
+// after checking the entire acknowledged prefix. Never retry or erase errors.
+function recoverDesktopReply(
+  rows: readonly ProjectedTimelineRow[],
+  entries: readonly TimelineEntry[],
+  prompts: readonly ProviderPrompt[],
+  next: ProviderPrompt,
+): ProviderHistoryPlan | undefined {
+  const local = timedOutSubmission(rows, next.text);
+  const native = entries[next.start];
+  if (
+    !local ||
+    !next.id ||
+    native.provider !== "claude" ||
+    prompts.some((p) => p !== next && (p.id === next.id || p.text === next.text))
+  )
+    return;
+  const elapsed = Date.parse(native.timestamp ?? "") - Date.parse(local.timestamp);
+  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed > 60000) return;
+  const tail = entries.slice(next.start + 1);
+  const end = tail.findIndex((e) => e.item.type === "user_message");
+  const turn = end < 0 ? tail : tail.slice(0, end);
+  if (
+    !turn.some(
+      (e) => e.provider === "claude" && e.item.type === "assistant_message" && e.item.text.trim(),
+    )
+  )
+    return;
+  return {
+    kind: "append",
+    entries: tail,
+    receipt: {
+      clientMessageId: local.clientId,
+      providerMessageId: next.id,
+      seqStart: local.seqStart,
+    },
+  };
+}
+
+function timedOutSubmission(rows: readonly ProjectedTimelineRow[], text: string) {
+  const local = rows.at(-2);
+  const failure = rows.at(-1);
+  if (
+    failure?.provider !== "claude" ||
+    failure.item.type !== "assistant_message" ||
+    failure.item.messageId ||
+    !desktopTimeouts.has(failure.item.text)
+  )
+    return;
+  if (
+    local?.provider !== "claude" ||
+    local.item.type !== "user_message" ||
+    local.providerMessageId ||
+    local.rejected ||
+    !text.trim() ||
+    (local.providerPromptText ?? local.item.text) !== text
+  )
+    return;
+  const clientId = local.item.clientMessageId;
+  if (
+    !clientId ||
+    rows.some(
+      (r) =>
+        r !== local &&
+        r.item.type === "user_message" &&
+        (r.item.clientMessageId === clientId || (r.providerPromptText ?? r.item.text) === text),
+    )
+  )
+    return;
+  return { clientId, timestamp: local.timestamp, seqStart: local.seqStart };
+}
+
+const desktopTimeouts = new Set([
+  "[System Error] Claude 桌面端尚未确认这条消息，请先查看原会话，避免重复发送。",
+  "[System Error] Claude 尚未确认收取，消息可能暂存在电脑端。请查看原会话的权限提示，避免重复发送。",
+]);
 
 function ownedPrompts(
   rows: readonly ProjectedTimelineRow[],

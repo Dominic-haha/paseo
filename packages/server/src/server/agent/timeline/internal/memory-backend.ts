@@ -15,6 +15,7 @@ import type {
   RetiredChildSelector,
   TimelineBackendRetireResult,
   TimelineChild,
+  DeliveryReceipt,
   TimelineEntry,
   TimelineHead,
   TimelineProviderSwitchIntent,
@@ -142,12 +143,22 @@ export class MemoryTimelineBackend implements AgentTimelineBackend {
     return state ? this.describe(state) : null;
   }
 
-  append(scope: TimelineScope, entries: readonly TimelineEntry[]): TimelineBackendAppendResult {
+  append(
+    scope: TimelineScope,
+    entries: readonly TimelineEntry[],
+    receipt?: DeliveryReceipt,
+  ): TimelineBackendAppendResult {
     const state = this.requireState(scope);
     const timestamp = new Date().toISOString();
     const rows = entries.map((entry, index) =>
       buildSourceRow(entry, state.nextSeq + index, timestamp),
     );
+    if (receipt) {
+      const row = this.findSubmittedPrompt(scope, receipt.clientMessageId);
+      if (!row || row.seq !== receipt.seqStart || row.providerMessageId)
+        throw new Error("Desktop prompt changed");
+      this.attachProviderMessageId(scope, receipt.clientMessageId, receipt.providerMessageId);
+    }
     for (const row of rows) {
       state.projection.append(row);
       state.nextSeq = row.seq + 1;

@@ -3851,6 +3851,20 @@ export class AgentManager {
     if (this.registry) {
       return new ProviderHistorySync({
         storage: this.registry,
+        backgroundClaudeIds:
+          process.env.MOODYTIGER_CLAUDE_DESKTOP === "1"
+            ? async () =>
+                (await this.requireRegistry().listActive())
+                  .filter(
+                    (r) =>
+                      r.provider === "claude" &&
+                      r.persistence?.sessionId &&
+                      !r.background &&
+                      !r.internal &&
+                      !r.archivedAt,
+                  )
+                  .map((r) => r.id)
+            : undefined,
         list: (opts) => this.listImportableSessions(opts),
         sync: (target, current) => this.syncIdleHistory(target, current),
         onFailure: (provider) => this.logger.warn({ provider }, "Provider history check failed"),
@@ -3884,7 +3898,7 @@ export class AgentManager {
       return false;
     if (!live) return true;
     return (
-      live.lifecycle === "idle" &&
+      (live.lifecycle === "idle" || (target.provider === "claude" && live.lifecycle === "error")) &&
       !live.background &&
       !live.activeTurnId &&
       live.provider === target.provider &&
@@ -3969,6 +3983,7 @@ export class AgentManager {
   ): Promise<ProviderHistoryReconcile> {
     const agentId = agent.id;
     const result = await this.timeline.reconcileProviderHistory({ agentId }, history.entries, {
+      claudeDesktop: agent.provider === "claude" && !!agent.persistence?.sessionId,
       acpReplay,
       publish: (commits) => {
         for (const commit of commits) {

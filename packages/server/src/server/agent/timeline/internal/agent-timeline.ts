@@ -18,6 +18,7 @@ import type {
   AgentTimelineBackend,
   ChildUpdatePlan,
   TimelineChild,
+  DeliveryReceipt,
   TimelineEntry,
   TimelineHead,
   TimelinePrompt,
@@ -271,6 +272,7 @@ export class AgentTimeline {
     scope: TimelineScope,
     entries: readonly TimelineEntry[],
     options?: {
+      claudeDesktop?: boolean;
       acpReplay?: "copilot" | "mistral-vibe";
       publish?: (commits: TimelineCommit[]) => void;
     },
@@ -284,10 +286,11 @@ export class AgentTimeline {
         prompts: await this.prompts(scope),
         provider: entries.map(providerHistoryEntry),
         activeSegmentStartSeq: head.activeSegmentStartSeq,
+        claudeDesktop: options?.claudeDesktop,
         acpReplay: options?.acpReplay,
       });
       if (plan.kind !== "append") return plan;
-      const commits = await this.commit(scope, plan.entries);
+      const commits = await this.commit(scope, plan.entries, plan.receipt);
       const failure = publishCommitted(options?.publish, commits);
       return failure
         ? { kind: "unpublished", commits, error: failure.error }
@@ -755,8 +758,13 @@ export class AgentTimeline {
   private async commit(
     scope: TimelineScope,
     entries: readonly TimelineEntry[],
+    receipt?: DeliveryReceipt,
   ): Promise<TimelineCommit[]> {
-    const { rows, head } = await this.backendFor(scope).append(scope, entries.map(boundEntry));
+    const { rows, head } = await this.backendFor(scope).append(
+      scope,
+      entries.map(boundEntry),
+      receipt,
+    );
     this.track(scope, head);
     return rows.map((row) => ({
       row,

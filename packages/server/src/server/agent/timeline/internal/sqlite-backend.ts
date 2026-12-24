@@ -35,6 +35,7 @@ import type {
   TimelineBackendCommitProviderSwitchResult,
   TimelineBackendRetireResult,
   TimelineChild,
+  DeliveryReceipt,
   TimelineEntry,
   TimelineHead,
   TimelineProviderSwitchIntent,
@@ -231,10 +232,22 @@ export class SqliteTimelineBackend implements AgentTimelineBackend {
     });
   }
 
-  append(scope: TimelineScope, entries: readonly TimelineEntry[]): TimelineBackendAppendResult {
+  append(
+    scope: TimelineScope,
+    entries: readonly TimelineEntry[],
+    receipt?: DeliveryReceipt,
+  ): TimelineBackendAppendResult {
     return this.database.write((sql) => {
       const record = requireScope(sql, scope);
       const timestamp = new Date().toISOString();
+      if (receipt) {
+        const submitted = findSubmittedPromptRecord(sql, record.id, receipt.clientMessageId);
+        if (!submitted || submitted.seq_start !== receipt.seqStart)
+          throw new Error("Desktop prompt changed");
+        const row = parseRow(submitted);
+        if (row.providerMessageId) throw new Error("Desktop prompt already acknowledged");
+        saveRow(sql, record.id, { ...row, providerMessageId: receipt.providerMessageId });
+      }
       const rows = entries.map((entry) => {
         const row = buildSourceRow(entry, record.next_seq, timestamp);
         foldSourceRow(sql, record, row);

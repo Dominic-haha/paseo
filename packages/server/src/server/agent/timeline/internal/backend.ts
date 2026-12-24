@@ -27,6 +27,13 @@ export interface ChildUpdatePlan<T> {
   result: T;
 }
 
+/** Attach a recovered prompt ID in the same commit as its reply. */
+export interface DeliveryReceipt {
+  seqStart: number;
+  clientMessageId: string;
+  providerMessageId: string;
+}
+
 export interface TimelineEntry {
   item: AgentTimelineItem;
   /** The provider that wrote the entry. */
@@ -161,6 +168,7 @@ export interface AgentTimelineBackend {
   append(
     scope: TimelineScope,
     entries: readonly TimelineEntry[],
+    receipt?: DeliveryReceipt,
   ): MaybePromise<TimelineBackendAppendResult>;
   /** Whether a new entry would land on retired history (see `TimelineProjection.isRetired`). */
   isRetired(scope: TimelineScope, entry: TimelineEntry): MaybePromise<boolean>;

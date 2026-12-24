@@ -20,6 +20,7 @@ import type {
   TimelineBackendCommitProviderSwitchResult,
   TimelineBackendRetireResult,
   TimelineChild,
+  DeliveryReceipt,
   TimelineEntry,
   TimelineHead,
   TimelineProviderSwitchIntent,
@@ -97,13 +98,14 @@ export class DeferredTimelineBackend implements AgentTimelineBackend {
   append(
     scope: TimelineScope,
     entries: readonly TimelineEntry[],
+    receipt?: DeliveryReceipt,
   ): Promise<TimelineBackendAppendResult> {
     return this.defer(async () => {
       if (this.failNextAppend) {
         this.failNextAppend = false;
         throw new Error("disk full");
       }
-      const result = await this.inner.append(scope, entries);
+      const result = await this.inner.append(scope, entries, receipt);
       this.appends.push([...entries]);
       return result;
     });
