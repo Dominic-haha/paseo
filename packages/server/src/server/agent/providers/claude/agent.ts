@@ -7045,7 +7045,9 @@ class ClaudeAgentSession implements AgentSession {
     const timeline: PersistedTimelineEntry[] = [];
     for await (const entry of entries) {
       const record =
-        entry.isMeta && entry.turnOrigin === "peer" && entry.sessionId === this.claudeSessionId
+        entry.type === "user" &&
+        (entry.turnOrigin === "peer" || entry.turnOrigin === "human") &&
+        entry.sessionId === this.claudeSessionId
           ? await replayDesktopPrompt(entry)
           : entry;
       await this.ingestPersistedHistoryEntry(record, timeline, replay, providerSubagentEvents);

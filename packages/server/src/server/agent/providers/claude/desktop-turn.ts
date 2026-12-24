@@ -15,6 +15,27 @@ interface DesktopTurn {
   onRecord: (record: ClaudeReplayEntry) => Promise<void>;
 }
 
+// On its first human turn after an SDK handoff, Desktop prepends its own
+// instructions as a separate text block. Only strip that exact envelope.
+// Preserve the original transcript, prompt blocks and message identity.
+function desktopUserPrompt(entry: ClaudeReplayEntry): ClaudeReplayEntry {
+  if (entry.type !== "user" || entry.turnOrigin !== "human" || entry.isMeta) return entry;
+  const content = entry.message?.content;
+  if (!Array.isArray(content) || content.length < 2) return entry;
+  const [header, ...rest] = content;
+  const prefix =
+    "<system-reminder>\nThis conversation is now continuing in the Claude desktop app (Code tab). The guidance below applies from here on:\n";
+  if (
+    header?.type !== "text" ||
+    typeof header.text !== "string" ||
+    !header.text.startsWith(prefix) ||
+    !header.text.trimEnd().endsWith("</system-reminder>") ||
+    !rest.every((block) => block?.type === "text" && typeof block.text === "string")
+  )
+    return entry;
+  return { ...entry, message: { ...entry.message, content: rest } };
+}
+
 function userText(entry: ClaudeReplayEntry): string | null {
   if (entry.type !== "user" || entry.isMeta || entry.isCompactSummary) return null;
   const content = entry.message?.content;
@@ -85,6 +106,7 @@ export async function rememberPeerDelivery(entry: ClaudeReplayEntry, expected: s
 }
 
 export async function replayDesktopPrompt(entry: ClaudeReplayEntry) {
+  if (!entry.isMeta) return desktopUserPrompt(entry);
   try {
     const body = peerText(entry);
     if (!body) return entry;
@@ -112,7 +134,9 @@ class DesktopReply {
   async receive(record: ClaudeReplayEntry): Promise<boolean> {
     this.turn.signal.throwIfAborted();
     if (record.sessionId !== this.turn.sessionId || record.isSidechain) return false;
-    const entry = record.isMeta ? matchPeerPrompt(record, this.turn.text) : record;
+    const entry = record.isMeta
+      ? matchPeerPrompt(record, this.turn.text)
+      : desktopUserPrompt(record);
     if (!entry) return false;
     if (typeof entry.uuid === "string") {
       if (this.seen.has(entry.uuid)) return false;

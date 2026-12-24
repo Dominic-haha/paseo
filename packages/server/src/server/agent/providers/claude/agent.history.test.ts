@@ -105,6 +105,57 @@ describe("desktop handoff", () => {
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
+  const handoffHeader = {
+    type: "text",
+    text:
+      "<system-reminder>\nThis conversation is now continuing in the Claude desktop app (Code tab). The guidance below applies from here on:\n" +
+      "x".repeat(24000) +
+      "\n</system-reminder>\n\n",
+  };
+
+  test("matches Desktop's first human prompt after the SDK handoff in live and replay history", async () => {
+    const dir = await createTempDir("mt-handoff-");
+    const file = join(dir, "session.jsonl");
+    await writeFile(file, "");
+    const header = handoffHeader;
+    const prompt = { type: "text", text };
+    const user = row("user", "original", [header, prompt], { turnOrigin: "human" });
+    const events: unknown[] = [];
+    const input = {
+      file,
+      sessionId,
+      text,
+      signal: new AbortController().signal,
+      deliver: () => appendFile(file, user + row("assistant", "response", "ok")),
+      onRecord: async (entry: unknown) => {
+        events.push(entry);
+      },
+    };
+    await followDesktopTurn(input);
+    const raw = JSON.parse(user);
+    expect(events).toHaveLength(2);
+    expect(events[0]).toEqual(await replayDesktopPrompt(raw));
+    expect(events[0]).toMatchObject({ uuid: "original", message: { content: [prompt] } });
+    expect(raw.message.content).toEqual([header, prompt]);
+    await expect(followDesktopTurn({ ...input, text: "different" })).rejects.toThrow("重复发送");
+    for (const other of [
+      { ...raw, turnOrigin: "sdk" },
+      { ...raw, isMeta: true },
+      { ...raw, message: { content: [header] } },
+      {
+        ...raw,
+        message: {
+          content: [
+            { type: "text", text: "<system-reminder>ordinary text</system-reminder>" },
+            prompt,
+          ],
+        },
+      },
+    ]) {
+      expect(await replayDesktopPrompt(other)).toBe(other);
+    }
+  });
+
   test("matches only the queued peer text, ignoring other metadata and rejecting mismatched peers", async () => {
     const dir = await createTempDir("mt-peer-");
     const file = join(dir, "session.jsonl");
@@ -356,7 +407,7 @@ console.log(JSON.stringify({ok:true,session_id:ok?args[2]:"session_different1234
         `#!/usr/bin/env node
 const fs=require("node:fs");
 if (fs.readFileSync(0,"utf8")!==${JSON.stringify(text)}) process.exit(1);
-fs.appendFileSync(${JSON.stringify(transcript)},${JSON.stringify(row("user", "desktop-1", text) + row("assistant", "desktop-2", [{ type: "text", text: "原窗口收到" }]))});
+fs.appendFileSync(${JSON.stringify(transcript)},${JSON.stringify(row("user", "desktop-1", [handoffHeader, { type: "text", text }], { turnOrigin: "human" }) + row("assistant", "desktop-2", [{ type: "text", text: "原窗口收到" }]))});
 console.log(JSON.stringify({ok:true,session_id:"${remote}"}));`,
         { mode: 0o700 },
       );
