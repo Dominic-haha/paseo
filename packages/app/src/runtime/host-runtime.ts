@@ -2331,14 +2331,14 @@ export class HostRuntimeStore {
     return this.hostRegistryLoaded;
   }
 
-  boot(): Promise<void> {
+  boot(options?: { mobile: boolean }): Promise<void> {
     if (!this.bootPromise) {
-      this.bootPromise = this.runBoot();
+      this.bootPromise = this.runBoot(options?.mobile ?? false);
     }
     return this.bootPromise;
   }
 
-  private async runBoot(): Promise<void> {
+  private async runBoot(mobile: boolean): Promise<void> {
     const override = readConfiguredLocalDaemonOverride();
     await this.loadRegistry();
 
@@ -2368,7 +2368,7 @@ export class HostRuntimeStore {
 
     if (override) {
       this.bootstrapConfiguredOverride(override);
-    } else {
+    } else if (!mobile || this.hosts.length === 0) {
       await this.bootstrapDefaultLocalhost();
     }
   }

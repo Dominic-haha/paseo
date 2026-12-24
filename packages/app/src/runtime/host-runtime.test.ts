@@ -7168,6 +7168,42 @@ describe("HostRuntimeStore initial connection hint bootstrap", () => {
     store.syncHosts([]);
   });
 
+  it("reuses early mobile boot and skips loopback discovery on an already paired phone", async () => {
+    const seen: string[] = [];
+    const store = new HostRuntimeStore({
+      storage: createMemoryHostRuntimeStorage({
+        "@paseo:daemon-registry": JSON.stringify([
+          makeHost({
+            serverId: "srv_saved",
+            connections: [{ id: "direct:saved:6767", type: "directTcp", endpoint: "saved:6767" }],
+          }),
+        ]),
+      }),
+      deps: {
+        createClient: () => new FakeDaemonClient() as unknown as DaemonClient,
+        getClientId: async () => "cid_mobile",
+        readInitialConnectionHint: () => null,
+        connectToDaemon: async ({ connection }) => {
+          if (connection.type === "directTcp") seen.push(connection.endpoint);
+          return {
+            client: makeConnectedProbeClient(5) as unknown as DaemonClient,
+            serverId: "srv_saved",
+            hostname: "saved",
+          };
+        },
+      },
+    });
+    try {
+      const boot = store.boot({ mobile: true });
+      expect(store.boot()).toBe(boot);
+      await boot;
+      expect(store.getHosts()[0]?.serverId).toBe("srv_saved");
+      expect(seen).not.toContain("localhost:6767");
+    } finally {
+      store.syncHosts([]);
+    }
+  });
+
   it("attempts the explicit initial connection hint before default localhost bootstrap", async () => {
     const seenProbes: { endpoint: string; useTls?: boolean }[] = [];
     const store = new HostRuntimeStore({

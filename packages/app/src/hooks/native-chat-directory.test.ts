@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { readNativeChats, nativeTask } from "./native-chat-directory";
+import { refreshNativeChats, readNativeChats, nativeTask } from "./native-chat-directory";
 
 function entry(id: number) {
   return {
@@ -45,3 +45,40 @@ it("rejects stale reads and non-advancing pages", async () => {
   abort.abort();
   await expect(request).rejects.toThrow("cancelled");
 });
+
+it.each(["complete", "persistent", "background", "disconnect", "ready"])(
+  "publishes a fast directory and bounds follow-up work (%s)",
+  async (mode) => {
+    const abort = new AbortController();
+    const counts: number[] = [];
+    let calls = 0;
+    await refreshNativeChats(
+      {
+        fetchRecentProviderSessions: async () => {
+          calls++;
+          const waiting = mode !== "ready" && (calls === 1 || mode === "persistent");
+          return {
+            requestId: "test",
+            entries: waiting ? [entry(1)] : [entry(1), entry(2)],
+            providerErrors: waiting ? [{ provider: "slow", message: "pending" }] : [],
+          };
+        },
+      },
+      abort.signal,
+      ({ entries }) => {
+        counts.push(entries.size);
+        if (mode === "disconnect") abort.abort();
+      },
+      () => mode !== "background",
+    );
+    const expected = {
+      ready: [2],
+      complete: [1, 2],
+      persistent: [1, 1],
+      background: [1],
+      disconnect: [1],
+    };
+    expect(counts).toEqual(expected[mode as keyof typeof expected]);
+    expect(calls).toBe(counts.length);
+  },
+);

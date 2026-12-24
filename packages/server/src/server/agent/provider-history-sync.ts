@@ -27,7 +27,6 @@ interface Watch {
 
 const CATALOG_FRESH_MS = 15_000;
 const RECONNECT_CATALOG_MS = 90_000;
-const FIRST_PAGE_BUDGET_MS = 650;
 const POLL_MS = 12000;
 const SETTLE_MS = 4000;
 const CLAUDE_POLL_MS = 1800;
@@ -52,7 +51,6 @@ export class ProviderHistorySync {
   private index?: {
     expires: number;
     preview: Promise<Awaited<ReturnType<HistorySyncOptions["list"]>>>;
-    started: number;
     request: ReturnType<HistorySyncOptions["list"]>;
   };
   private timer?: ReturnType<typeof setTimeout>;
@@ -70,32 +68,16 @@ export class ProviderHistorySync {
   // reads (including pagination) await the same complete scan.
   private firstPage(index: NonNullable<typeof this.index>, size: number) {
     if (size < 200 || index.expires !== Infinity) return index.request;
-    return new Promise<Awaited<typeof index.request>>((resolve, reject) => {
-      const timer = setTimeout(
-        () => {
-          void index.preview.then((preview) => {
-            if (
-              this.index === index &&
-              preview.sessions.length > 0 &&
-              preview.sessions.length <= size
-            )
-              return resolve(preview);
-            return undefined;
-          });
-        },
-        Math.max(0, index.started + FIRST_PAGE_BUDGET_MS - Date.now()),
-      );
-      void index.request.then(
-        (result) => {
-          clearTimeout(timer);
-          return resolve(result);
-        },
-        (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      );
-    });
+    // Progress is already gated on the primary providers being ready. Do not
+    // add a fixed delay while unrelated providers are still starting.
+    return Promise.race([
+      index.request,
+      index.preview.then((preview) => {
+        if (this.index === index && preview.sessions.length > 0 && preview.sessions.length <= size)
+          return preview;
+        return index.request;
+      }),
+    ]);
   }
 
   // Coalesce the startup scan, tablet reconnects and all pages of one read.
@@ -128,7 +110,6 @@ export class ProviderHistorySync {
       request,
       preview,
       expires: Infinity,
-      started: now,
     };
     this.index = index;
     void request.then(

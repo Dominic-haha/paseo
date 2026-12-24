@@ -2366,7 +2366,7 @@ test("a cold automatic directory can show ready providers without caching an inc
     sessions: full.sessions.slice(0, 1),
     providerErrors: [{ provider: "antigravity", message: "loading" }],
   };
-  await vi.advanceTimersByTimeAsync(700);
+  // No clock advance needed once the primary providers have reported.
   list.mock.calls[0]?.[0]?.onCatalogProgress?.(partial);
   expect(await preview).toBe(partial);
   expect(watcher.catalog(1)).toBe(background);

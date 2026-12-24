@@ -29,6 +29,23 @@ export async function readNativeChats(
   return { entries, failed };
 }
 
+// The host may return a fast first page while slower providers finish scanning.
+// Publish that preview immediately, then join the scan once. Persistent errors
+// must not put a host into a tight polling loop.
+export async function refreshNativeChats(
+  client: Pick<DaemonClient, "fetchRecentProviderSessions">,
+  signal: AbortSignal,
+  publish: (catalog: Awaited<ReturnType<typeof readNativeChats>>) => void,
+  canFollowUp: () => boolean,
+) {
+  const first = await readNativeChats(client, signal);
+  if (signal.aborted) return;
+  publish(first);
+  if (!first.failed.size || signal.aborted || !canFollowUp()) return;
+  const complete = await readNativeChats(client, signal);
+  if (!signal.aborted) publish(complete);
+}
+
 export function nativeTask(
   chat: NativeChat,
   serverId: string,

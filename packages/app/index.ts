@@ -11,6 +11,7 @@ import "@expo/metro-runtime";
 // oxlint-disable-next-line import/no-unassigned-import -- Preserve Expo's entry side effects.
 import "expo-router/build/fast-refresh";
 import { renderRootComponent } from "expo-router/build/renderRootComponent";
+import { isNative } from "./src/constants/platform";
 import { startWatchdog } from "./src/watchdog";
 import { RootApp } from "./src/root-app";
 
@@ -26,8 +27,16 @@ import { pluginListQueryKey } from "./src/plugins/plugin-list";
 import { pluginRegistry } from "./src/plugins/registry";
 
 startWatchdog();
+// Start both storage reads before mounting the router. The layout reuses this boot promise.
+const hosts = getHostRuntimeStore();
+void hydrateLastWorkspaceSelection();
+if (isNative) {
+  void hosts
+    .boot({ mobile: true })
+    .catch((error) => console.error("[HostRuntime] Early boot failed", error));
+}
 startPluginCatalogSync({
-  hosts: getHostRuntimeStore(),
+  hosts,
   features: {
     get: (serverId) => useSessionStore.getState().sessions[serverId]?.serverInfo ?? null,
     subscribe: (listener) => useSessionStore.subscribe(listener),
@@ -40,6 +49,4 @@ startPluginCatalogSync({
   },
 });
 void sweepOrphanedWorkspaceDrafts();
-// Startup routing waits for the remembered workspace; start reading it before the first render.
-void hydrateLastWorkspaceSelection();
 renderRootComponent(RootApp);

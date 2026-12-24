@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { create } from "zustand";
 import { useHostRuntimeIsConnected } from "@/runtime/host-runtime";
-import { readNativeChats } from "./native-chat-directory";
+import { refreshNativeChats } from "./native-chat-directory";
 
 export interface Catalog {
   entries: Map<string, NativeChat>;
@@ -33,6 +33,7 @@ export function useNativeChatSync(serverId: string, client: DaemonClient) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let loading = false;
     let resumePending = false;
+    let initial = true;
     const refresh = async (background = false) => {
       if (
         loading ||
@@ -43,16 +44,22 @@ export function useNativeChatSync(serverId: string, client: DaemonClient) {
       loading = true;
       clearTimeout(timer);
       try {
-        const { entries, failed } = await readNativeChats(client, abort.signal);
-        if (abort.signal.aborted) return;
-        const current = useNativeChats.getState();
-        for (const [id, chat] of current.get(serverId)?.entries ?? []) {
-          if (failed.has(chat.providerId) && !entries.has(id)) entries.set(id, chat);
-        }
-        useNativeChats.setState(
-          new Map(current).set(serverId, { entries, partial: failed.size > 0 }),
-          true,
+        await refreshNativeChats(
+          client,
+          abort.signal,
+          ({ entries, failed }) => {
+            const current = useNativeChats.getState();
+            for (const [id, chat] of current.get(serverId)?.entries ?? []) {
+              if (failed.has(chat.providerId) && !entries.has(id)) entries.set(id, chat);
+            }
+            useNativeChats.setState(
+              new Map(current).set(serverId, { entries, partial: failed.size > 0 }),
+              true,
+            );
+          },
+          () => initial && !background && !resumePending && AppState.currentState !== "background",
         );
+        initial = false;
       } catch {
         if (!abort.signal.aborted) {
           const current = useNativeChats.getState();
