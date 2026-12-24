@@ -377,12 +377,7 @@ export function SidebarAgentTasks({
         renderTask={renderTask}
       />
       {mobile ? (
-        <AgentBar
-          pending={pending}
-          count={counts.needs_input}
-          onSelect={changeTab}
-          closeSidebar={closeSidebar}
-        />
+        <AgentBar pending={pending} count={counts.needs_input} onSelect={changeTab} />
       ) : null}
       <View pointerEvents="box-none" style={[styles.toasts, { bottom: insets.toasts }]}>
         <SidebarToastStage />

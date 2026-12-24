@@ -1296,6 +1296,10 @@ export class HostRuntimeController {
       return;
     }
 
+    // A saved mobile relay can stall before the host sees any connection.
+    // Let the normal retry cycle recover sooner, retaining the full timeout
+    // for subsequent attempts, pairing and explicit authentication.
+    const mobileStartup = !isWeb && this.connectionLastProbedAt.size === 0 && !isOnline;
     const initialProbes = new Map(this.snapshot.probeByConnectionId);
     for (const connection of connectionsToProbe) {
       this.connectionLastProbedAt.set(connection.id, performance.now());
@@ -1440,6 +1444,7 @@ export class HostRuntimeController {
               const { client, serverId } = await this.deps.connectToDaemon({
                 host: this.host,
                 connection,
+                ...(mobileStartup && connection.type === "relay" ? { timeoutMs: 5000 } : {}),
               });
               if (serverId !== this.host.serverId) {
                 if (isPlaceholderServerId(this.host.serverId) && this.onReconcileServerId) {

@@ -120,7 +120,7 @@ describe("PhoneFloatingControls", () => {
     const select = vi.fn();
     const view = (pending: boolean, count: number) => (
       <I18nextProvider i18n={i18n}>
-        <AgentBar pending={pending} count={count} onSelect={select} closeSidebar={NOOP} />
+        <AgentBar pending={pending} count={count} onSelect={select} />
       </I18nextProvider>
     );
     act(() => root.render(view(false, 2)));
@@ -134,9 +134,8 @@ describe("PhoneFloatingControls", () => {
     expect(queryButton(container, "mobile-pending").getAttribute("aria-selected")).toBe("true");
     fireEvent.click(queryButton(container, "mobile-chats"));
     expect(select).toHaveBeenLastCalledWith(false);
-    expect(queryButton(container, "sidebar-mobile-control-center").textContent).toContain(
-      i18n.t("controlCenter.split"),
-    );
+    expect(container.querySelector('[data-testid="sidebar-mobile-control-center"]')).toBeNull();
+    expect(container.textContent).not.toContain(i18n.t("controlCenter.split"));
   });
   it("offers the control center in the default agent view", () => {
     const container = mountControls();

@@ -1,3 +1,5 @@
+import { isNative } from "@/constants/platform";
+import { useViewportSnapshot } from "@/shell-layout/viewport-context";
 import { isAgentOS } from "@/brand/mobile";
 import { SplitIcon, SyncIcon, HistoryIcon } from "@/brand/icons";
 import { useResolveChat } from "@/hooks/use-chat-actions";
@@ -43,6 +45,7 @@ import { buildNewWorkspaceRoute, buildSettingsSectionRoute } from "@/utils/host-
 import { navigateToAgent } from "@/utils/navigate-to-agent";
 import {
   buildControlCenter,
+  canShowControlSplit,
   directoryState,
   closePane,
   emptySplit,
@@ -112,14 +115,14 @@ const AgentCard = memo(function AgentCard({
   pinned: boolean;
   full: boolean;
   onOpen: (agent: AggregatedAgent) => void;
-  onPin: (agent: AggregatedAgent) => void;
+  onPin?: (agent: AggregatedAgent) => void;
 }) {
   const { t } = useTranslation();
   const compact = useIsCompactFormFactor();
   const stacked = rail || compact;
   const time = useActivityTime(agent.lastActivityAt);
   const open = useCallback(() => onOpen(agent), [agent, onOpen]);
-  const pin = useCallback(() => onPin(agent), [agent, onPin]);
+  const pin = useCallback(() => onPin?.(agent), [agent, onPin]);
 
   const name = agent.title?.trim() || t("schedules.untitledAgent");
   const disabled = full && !pinned;
@@ -157,18 +160,20 @@ const AgentCard = memo(function AgentCard({
           </View>
         ) : null}
       </PressHighlight>
-      <Button
-        variant="ghost"
-        leftIcon={pinned ? Check : SplitButtonIcon}
-        disabled={disabled}
-        style={styles.action}
-        accessibilityLabel={disabled ? t("controlCenter.full") : pinLabel}
-        testID={`control-pin-${agent.serverId}-${agent.id}`}
-        aria-selected={pinned}
-        onPress={pin}
-      >
-        {!stacked && !pinned && !full ? t("controlCenter.split") : null}
-      </Button>
+      {onPin ? (
+        <Button
+          variant="ghost"
+          leftIcon={pinned ? Check : SplitButtonIcon}
+          disabled={disabled}
+          style={styles.action}
+          accessibilityLabel={disabled ? t("controlCenter.full") : pinLabel}
+          testID={`control-pin-${agent.serverId}-${agent.id}`}
+          aria-selected={pinned}
+          onPress={pin}
+        >
+          {!stacked && !pinned && !full ? t("controlCenter.split") : null}
+        </Button>
+      ) : null}
     </View>
   );
 });
@@ -351,7 +356,9 @@ export function ControlCenterScreen({
   const [choosing, setChoosing] = useState(false);
   const [ratioIndex, setRatioIndex] = useState(0);
   const ratio = COLUMN_RATIOS[ratioIndex];
-  const count = selection.panes.length;
+  const viewport = useViewportSnapshot();
+  const canSplit = canShowControlSplit(isNative, viewport.width, viewport.height);
+  const count = canSplit ? selection.panes.length : 0;
   const [overview, setOverview] = useState(false);
   const toggleOverview = useCallback(() => {
     setOverview((value) => !value);
@@ -402,13 +409,13 @@ export function ControlCenterScreen({
       <AgentCard
         {...item}
         rail={rail}
-        onPin={pin}
+        onPin={canSplit ? pin : undefined}
         onOpen={open}
-        pinned={selection.panes.some((pane) => pane.key === agentKey(item))}
+        pinned={canSplit && selection.panes.some((pane) => pane.key === agentKey(item))}
         full={count === MAX_PANES}
       />
     ),
-    [rail, pin, open, selection.panes, count],
+    [rail, pin, open, selection.panes, count, canSplit],
   );
   const side = showToggle && (split ? splitHosts : !collapsed);
   const history = useImportSession({ serverId: selected?.serverId, history: true });
@@ -416,6 +423,7 @@ export function ControlCenterScreen({
   const sync = useCallback(() => {
     refreshAll();
     // Reading the shared timeline doesn't reload a provider process or interrupt an active turn.
+    if (!canSplit) return;
     for (const { serverId: host, agentId } of selection.panes) {
       const session = useSessionStore.getState().sessions[host];
       if (
@@ -428,7 +436,7 @@ export function ControlCenterScreen({
         .fetchAgentTimeline(host, agentId, planTimelineResumeFetch(cursor))
         .catch(() => toast?.error(t("controlCenter.syncError")));
     }
-  }, [refreshAll, selection.panes, directories, toast, t]);
+  }, [refreshAll, selection.panes, directories, toast, t, canSplit]);
   const showActionLabel = width >= 600 && !compact;
   const canCreate = selected ? selected.connectionStatus === "online" : online > 0;
   const onLayout = useCallback(

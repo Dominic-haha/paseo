@@ -96,6 +96,11 @@ export function buildControlCenter(
 export const MAX_PANES = 4;
 export const MIN_SPLIT_WIDTH = 720;
 
+// Landscape phones can exceed the width of a portrait tablet.
+export function canShowControlSplit(native: boolean, width: number, height: number) {
+  return !native || (width >= MIN_SPLIT_WIDTH && Math.min(width, height) >= 600);
+}
+
 export interface PinnedAgent {
   key: string;
   serverId: string;

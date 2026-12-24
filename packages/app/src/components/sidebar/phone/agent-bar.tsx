@@ -1,7 +1,6 @@
-import { router } from "expo-router";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Keyboard, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { MobileIcon } from "@/brand/icons";
 import { ink } from "@/brand/mobile";
@@ -12,19 +11,13 @@ interface Props {
   pending: boolean;
   count: number;
   onSelect: (pending: boolean) => void;
-  closeSidebar: () => void;
 }
 
-export function AgentBar({ pending, count, onSelect, closeSidebar }: Props) {
+export function AgentBar({ pending, count, onSelect }: Props) {
   const { t } = useTranslation();
   const { safeArea } = useViewportSnapshot();
   const chats = useCallback(() => onSelect(false), [onSelect]);
   const requests = useCallback(() => onSelect(true), [onSelect]);
-  const split = useCallback(() => {
-    Keyboard.dismiss();
-    closeSidebar();
-    router.navigate("/control-center");
-  }, [closeSidebar]);
   return (
     <View style={styles.bar(safeArea.bottom, safeArea.left, safeArea.right)}>
       <PressHighlight
@@ -55,18 +48,6 @@ export function AgentBar({ pending, count, onSelect, closeSidebar }: Props) {
         </Text>
         {count > 0 ? <Text style={styles.badge}>{count > 99 ? "99+" : count}</Text> : null}
         {pending ? <View style={styles.line} /> : null}
-      </PressHighlight>
-      <PressHighlight
-        accessibilityRole="button"
-        testID="sidebar-mobile-control-center"
-        onPress={split}
-        style={styles.action}
-        highlightStyle={styles.highlight}
-      >
-        <MobileIcon name="split" />
-        <Text style={styles.label} numberOfLines={1}>
-          {t("controlCenter.split")}
-        </Text>
       </PressHighlight>
     </View>
   );

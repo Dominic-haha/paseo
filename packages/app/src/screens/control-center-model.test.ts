@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AggregatedAgent, HostDirectory } from "@/hooks/use-aggregated-agents";
 import {
   buildControlCenter,
+  canShowControlSplit,
   pinAgent,
   emptySplit,
   closePane,
@@ -182,4 +183,12 @@ describe("Agent task groups", () => {
     expect(groupAgentTasks(rows, folds, true)).toHaveLength(2);
     expect(groupAgentTasks(rows, folds, false)[0]).toMatchObject({ collapsed: true, count: 1 });
   });
+});
+
+it("keeps phone conversations single-pane in both orientations, preserving tablets and desktop", () => {
+  expect(canShowControlSplit(true, 390, 844)).toBe(false);
+  expect(canShowControlSplit(true, 932, 430)).toBe(false);
+  expect(canShowControlSplit(true, 0, 0)).toBe(false);
+  expect(canShowControlSplit(true, 1280, 800)).toBe(true);
+  expect(canShowControlSplit(false, 460, 768)).toBe(true);
 });
