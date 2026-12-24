@@ -1,4 +1,11 @@
 import { setImmediate } from "node:timers/promises";
+import {
+  desktopLink,
+  desktopText,
+  queueDesktopMessage,
+  requireIdleDesktop,
+} from "./desktop-link.js";
+import { followDesktopTurn } from "./desktop-turn.js";
 import { ClaudeResultMeter } from "./metrics.js";
 import { ClaudeRuntimeSafety } from "./runtime-safety.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
@@ -2983,6 +2990,87 @@ class ClaudeAgentSession implements AgentSession {
     return result;
   }
 
+  private desktopAbort: AbortController | null = null;
+
+  private async startDesktopTurn(
+    sessionId: string,
+    remote: string,
+    prompt: AgentPromptInput,
+    options?: AgentRunOptions,
+  ): Promise<{ turnId: string }> {
+    const text = desktopText(prompt);
+    await requireIdleDesktop(claudeConfigDir(this.harnessEnvironment), sessionId);
+    const file = await this.resolveHistoryPath(sessionId);
+    if (
+      !file ||
+      this.closed ||
+      this.claudeSessionId !== sessionId ||
+      this.activeForegroundTurnId ||
+      this.autonomousTurn ||
+      this.wrap ||
+      options?.outputSchema
+    ) {
+      throw new Error("Claude 桌面会话当前无法接收消息。");
+    }
+    const turnId = this.createTurnId("foreground");
+    const controller = new AbortController();
+    this.desktopAbort = controller;
+    this.activeForegroundTurnId = turnId;
+    this.transitionTurnState("foreground", "desktop handoff");
+    this.cancelCurrentTurn = () => {
+      controller.abort();
+      this.desktopAbort = null;
+      this.finishForegroundTurn(
+        this.buildTurnFailedEvent("已停止跟踪，请在 Claude 桌面端确认任务是否仍在执行。"),
+      );
+    };
+    this.notifySubscribers({ type: "turn_started", provider: "claude" });
+    void followDesktopTurn({
+      file,
+      sessionId,
+      text,
+      signal: controller.signal,
+      deliver: async () =>
+        queueDesktopMessage({
+          remote,
+          text,
+          binary: await this.resolveBinary(),
+          signal: controller.signal,
+        }),
+      onRecord: async (entry) => {
+        for (const item of await this.convertHistoryEntry(entry)) {
+          if (controller.signal.aborted || this.activeForegroundTurnId !== turnId) return;
+          this.notifySubscribers({
+            type: "timeline",
+            provider: "claude",
+            turnId,
+            item:
+              item.type === "user_message" && options?.clientMessageId
+                ? { ...item, clientMessageId: options.clientMessageId }
+                : item,
+            timestamp: typeof entry.timestamp === "string" ? entry.timestamp : undefined,
+          });
+        }
+      },
+    }).then(
+      () => {
+        if (this.desktopAbort !== controller) return;
+        this.desktopAbort = null;
+        return this.finishForegroundTurn({ type: "turn_completed", provider: "claude" });
+      },
+      (error: unknown) => {
+        if (this.desktopAbort !== controller) return;
+        this.desktopAbort = null;
+        const message =
+          error instanceof Error && /^(Claude |已|请)/.test(error.message)
+            ? error.message
+            : "未确认 Claude 桌面端的回复，请检查原会话。";
+        return this.finishForegroundTurn(this.buildTurnFailedEvent(message));
+      },
+    );
+    return { turnId };
+  }
+
   async startTurn(
     prompt: AgentPromptInput,
     options?: AgentRunOptions,
@@ -2993,6 +3081,15 @@ class ClaudeAgentSession implements AgentSession {
     }
     if (this.activeForegroundTurnId) {
       throw new Error("A foreground turn is already active");
+    }
+
+    const sessionId = this.claudeSessionId;
+    if (sessionId && process.env.MOODYTIGER_HISTORY_SYNC === "1") {
+      const remote = await desktopLink(sessionId);
+      if (remote) return this.startDesktopTurn(sessionId, remote, prompt, options);
+      if (this.closed || this.activeForegroundTurnId) {
+        throw new Error("Claude session changed while preparing message");
+      }
     }
 
     const slashCommand = this.resolveSlashCommandInvocation(prompt);
@@ -3652,6 +3749,8 @@ class ClaudeAgentSession implements AgentSession {
       "provider.claude.session_close.start",
     );
     this.closed = true;
+    this.desktopAbort?.abort();
+    this.desktopAbort = null;
     await this.historyReady?.catch(() => {});
     this.rejectAllPendingPermissions(new Error("Claude session closed"));
     // AgentManager settles the run after runtime release. Preserve cleanup records

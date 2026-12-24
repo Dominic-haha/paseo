@@ -109,3 +109,11 @@ A connected Android preview starts a foreground service for cross-device message
 The personal iOS build requests a single UIKit background task on leaving the foreground. It ends on return, at system expiration, or after 22 seconds, whichever happens first. There is no APNs entitlement in this build. After suspension the host continues recording turns. On return the client checks the connection, verifies visible chat cursors and refreshes the directory, including a follow-up refresh if an old request is still in flight.
 
 For a live desktop view, serve the matching app web export with the host's built-in web UI on loopback. Both clients then subscribe to the same host. A separate desktop provider can retain its own session cursor across tab changes, particularly after context compaction. Never change the provider's cursor or replay an unanswered-looking prompt to force a refresh.
+
+### Claude Desktop handoff experiment
+
+The sync host can try routing a plain-text turn through Claude's signed-in CLI for an explicitly linked, idle Desktop session. [Remote Control](https://code.claude.com/docs/en/remote-control) publishes a local session to the Anthropic account. Anthropic documents [CLI follow-ups](https://code.claude.com/docs/en/claude-code-on-the-web) for cloud sessions. Whether an account accepts these follow-ups for a Desktop Remote Control session requires a live check. Local fixtures cover the bridge only.
+
+Keep this disabled for business conversations until you verify the original window with an empty test conversation. On an opted-in host, `$PASEO_HOME/claude-desktop-links.json` is a private JSON object mapping each local Claude CLI session UUID to its unique remote session ID. Use only a verified pair from the same account. An incorrect binding can send text to a different conversation before the local transcript check detects it. Never commit this file. Unlinked conversations keep the ordinary SDK path.
+
+A CLI receipt confirms queuing only. Check for the matching new prompt and the reply in the original Desktop window and on the phone. Cancellation stops observation, so check Desktop for running work. If the result is unclear, check that original conversation before sending again.

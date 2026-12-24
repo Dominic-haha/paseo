@@ -33,6 +33,7 @@ interface RecordLocation {
 async function* locatedRecords(
   file: string,
   fd: FileHandle,
+  tailOffset?: number,
 ): AsyncGenerator<{ entry: TranscriptEntry; location: RecordLocation }> {
   const stat = await fd.stat();
   // Opening a directory succeeds on some platforms; it must never look like empty history.
@@ -43,14 +44,14 @@ async function* locatedRecords(
       path: file,
     });
   }
-  let remaining = stat.size;
-  let offset = 0;
+  let offset = tailOffset ?? 0;
+  let remaining = stat.size - offset;
   let pieces: Buffer[] = [];
   let length = 0;
   let oversized = false;
   while (remaining > 0) {
     const buffer = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, remaining));
-    const { bytesRead: count } = await fd.read(buffer, 0, buffer.length, null);
+    const { bytesRead: count } = await fd.read(buffer, 0, buffer.length, stat.size - remaining);
     if (count === 0) break;
     remaining -= count;
     let sliceStartedAt = performance.now();
@@ -95,7 +96,12 @@ async function* locatedRecords(
       }
     }
   }
-  if (!oversized && length > 0 && length <= bufferConstants.MAX_STRING_LENGTH) {
+  if (
+    tailOffset === undefined &&
+    !oversized &&
+    length > 0 &&
+    length <= bufferConstants.MAX_STRING_LENGTH
+  ) {
     const entry = parseRecordBuffer({ pieces, length });
     if (entry) {
       yield {
@@ -108,6 +114,13 @@ async function* locatedRecords(
         },
       };
     }
+  }
+}
+
+/** Consume only complete rows appended after the desktop handoff. A write may split a UTF-8 character. */
+export async function* appendedClaudeRecords(file: string, fd: FileHandle, offset: number) {
+  for await (const { entry, location } of locatedRecords(file, fd, offset)) {
+    yield { entry, nextOffset: location.offset + location.length + 1 };
   }
 }
 
