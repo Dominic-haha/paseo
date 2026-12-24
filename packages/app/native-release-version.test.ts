@@ -265,6 +265,7 @@ it("only allows sideloaded tablet previews to request APK installs", () => {
   const permission = "android.permission.REQUEST_INSTALL_PACKAGES";
   withEnv({ MOODYTIGER_ANDROID_VERSION: "0.22.4", APP_VARIANT: "production" });
   const preview = loadAppConfig();
+  expect(preview.name).toBe("MT Relay");
   expect(preview.android.package).toBe("com.moodytiger.agentos.preview");
   expect(preview.android.versionCode).toBe(22004);
   expect(preview.extra.agentOS).toBe(true);
@@ -280,6 +281,7 @@ it("only allows sideloaded tablet previews to request APK installs", () => {
 it("keeps the iPhone and iPad preview separate from APK distribution", () => {
   withEnv({ MOODYTIGER_IOS_VERSION: "0.22.8", APP_VARIANT: "production" });
   const preview = loadAppConfig();
+  expect(preview.name).toBe("MT Relay");
   expect(preview.ios.bundleIdentifier).toBe("com.moodytiger.agentos.preview");
   expect(preview.ios.buildNumber).toBe("22008999");
   expect(preview.extra.agentOS).toBe(true);
@@ -297,6 +299,7 @@ it("limits Personal Team signing to the local iOS preview", () => {
     APP_VARIANT: "production",
   });
   const preview = loadAppConfig();
+  expect(preview.name).toBe("MT Relay");
   const plugin = require("./plugins/with-ios-personal-team");
   const notifications = preview.plugins.findIndex(
     (item: unknown) => Array.isArray(item) && item[0] === "expo-notifications",

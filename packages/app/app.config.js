@@ -155,7 +155,7 @@ function resolveDistribution({
   }
   const variant = preview
     ? {
-        name: "MoodyTiger 测试版",
+        name: "MT Relay",
         packageId: "com.moodytiger.agentos.preview",
       }
     : resolveVariant(appVariant, isAndroidNightly);
