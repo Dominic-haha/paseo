@@ -102,6 +102,7 @@ import {
   probeExecutable,
 } from "../../../executable-resolution/executable-resolution.js";
 import { createPathEquivalenceMatcher, normalizePathForIdentity } from "../../../utils/path.js";
+import { followQueuedTurn, queueDesktopTurn, writerConflict } from "./codex/desktop-queue.js";
 import { spawnProcess, type SpawnProcessOptions } from "../../../utils/spawn.js";
 import { extractCodexTerminalSessionId, nonEmptyString } from "./tool-call-mapper-utils.js";
 import {
@@ -360,6 +361,7 @@ interface CodexAppServerProcessPort {
 }
 
 interface CodexAppServerAgentDeps {
+  allowDesktopQueue?: boolean;
   appServerProcess?: CodexAppServerProcessPort;
   environment?: Record<string, string>;
   runtimeSettings?: ProviderRuntimeSettings;
@@ -4320,7 +4322,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       await this.loadSkills();
 
       if (this.currentThreadId) {
-        await this.ensureThreadLoaded();
+        await this.ensureThreadLoaded(true);
         await this.applyDefaultModelAndThinking();
         if (this.readImportedSettings) {
           this.normalizeSpeed();
@@ -4332,7 +4334,7 @@ export class CodexAppServerAgentSession implements AgentSession {
         throw this.createClosedError();
       }
       this.connectionState = "connected";
-      this.background.changed(this.currentThreadId);
+      this.refreshOwnedInventory();
     } catch (error) {
       try {
         if (this.client === client) {
@@ -4858,7 +4860,67 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
-  private async ensureThreadLoaded(): Promise<void> {
+  private refreshOwnedInventory() {
+    if (!this.desktopWriter) this.background.changed(this.currentThreadId);
+  }
+
+  private desktopWriter = false;
+  private queuedTurn?: AbortController;
+
+  private async resumeWithWriterCheck(
+    client: CodexAppServerClient,
+    params: Record<string, unknown>,
+    allowDesktop: boolean,
+  ) {
+    const response = await client.request("thread/resume", params).catch((error: unknown) => {
+      if (
+        allowDesktop &&
+        this.deps.allowDesktopQueue &&
+        !this.config.internal &&
+        !this.deps.customCodexConfig &&
+        this.codexHome === path.join(os.homedir(), ".codex") &&
+        error instanceof Error &&
+        writerConflict(String(params.threadId), error.message)
+      ) {
+        this.desktopWriter = true;
+        return;
+      }
+      throw error;
+    });
+    if (this.desktopWriter && response === undefined) return;
+    this.desktopWriter = false;
+    this.rememberResolvedSandboxPolicy(response);
+    this.rememberRestoredCollaborationMode(response);
+    this.applyImportedThreadSettings(response);
+  }
+
+  private async applySavedProvider(
+    client: CodexAppServerClient,
+    params: Record<string, unknown>,
+    codexConfig: Record<string, unknown> | null,
+  ) {
+    const customConfig = this.deps.customCodexConfig;
+    if (customConfig && codexConfig) {
+      const metadata = toObjectRecord(
+        await client.request("thread/read", {
+          threadId: this.currentThreadId,
+          includeTurns: false,
+        }),
+      );
+      const savedProvider = toObjectRecord(metadata?.thread)?.modelProvider;
+      // Use the thread's provider when it belongs to this custom provider.
+      // Keep the explicit selection for other threads so Codex can reject a mismatch.
+      const provider =
+        typeof savedProvider === "string" &&
+        Object.hasOwn(customConfig.model_providers, savedProvider)
+          ? savedProvider
+          : customConfig.model_provider;
+      params.modelProvider = provider;
+      codexConfig.model_provider = provider;
+    }
+  }
+
+  private async ensureThreadLoaded(allowDesktop = false): Promise<void> {
     if (!this.client || !this.currentThreadId) return;
     // Paseo reads history only when it replays it; the resume response needs no turns.
     const params: Record<string, unknown> = {
@@ -4878,29 +4940,9 @@ export class CodexAppServerAgentSession implements AgentSession {
       const loaded = toObjectRecord(await this.client.request("thread/loaded/list", {}));
       const ids = Array.isArray(loaded?.data) ? loaded.data : [];
       if (!ids.includes(this.currentThreadId)) {
-        const customConfig = this.deps.customCodexConfig;
-        if (customConfig && codexConfig) {
-          const metadata = toObjectRecord(
-            await this.client.request("thread/read", {
-              threadId: this.currentThreadId,
-              includeTurns: false,
-            }),
-          );
-          const savedProvider = toObjectRecord(metadata?.thread)?.modelProvider;
-          // Use the thread's provider when it belongs to this custom provider.
-          // Keep the explicit selection for other threads so Codex can reject a mismatch.
-          const provider =
-            typeof savedProvider === "string" &&
-            Object.hasOwn(customConfig.model_providers, savedProvider)
-              ? savedProvider
-              : customConfig.model_provider;
-          params.modelProvider = provider;
-          codexConfig.model_provider = provider;
-        }
-        const response = await this.client.request("thread/resume", params);
-        this.rememberResolvedSandboxPolicy(response);
-        this.rememberRestoredCollaborationMode(response);
-        this.applyImportedThreadSettings(response);
+        await this.applySavedProvider(this.client, params, codexConfig);
+        await this.resumeWithWriterCheck(this.client, params, allowDesktop);
+        if (this.desktopWriter) return;
       }
     } catch (error) {
       const threadId = this.currentThreadId;
@@ -5220,6 +5262,9 @@ export class CodexAppServerAgentSession implements AgentSession {
         throw new Error("Codex client not initialized");
       }
 
+      const queued = await this.tryDesktopTurn(this.client, prompt, options, pendingStart);
+      if (queued) return queued;
+
       const isLiteralFollowUp =
         typeof prompt === "string" &&
         this.pendingLiteralFollowUpPrompt !== null &&
@@ -5235,7 +5280,6 @@ export class CodexAppServerAgentSession implements AgentSession {
       }
 
       if (this.currentThreadId) {
-        await this.ensureThreadLoaded();
         await this.ensureHistoryIndexed();
       } else {
         await this.ensureThread();
@@ -5300,6 +5344,71 @@ export class CodexAppServerAgentSession implements AgentSession {
       }
       pendingStart.resolve();
     }
+  }
+
+  private async tryDesktopTurn(
+    client: CodexAppServerClient,
+    prompt: AgentPromptInput,
+    options: AgentRunOptions | undefined,
+    pending: { cancelRequested: boolean },
+  ) {
+    const threadId = this.currentThreadId;
+    if (!threadId) return;
+    await this.ensureThreadLoaded(true);
+    if (!this.desktopWriter) return;
+    let text = "";
+    if (typeof prompt === "string") text = prompt;
+    else if (prompt.length === 1 && prompt[0]?.type === "text") text = prompt[0].text;
+    if (
+      !options?.clientMessageId ||
+      options.outputSchema ||
+      !text.trim() ||
+      text.trimStart().startsWith("/")
+    )
+      throw new Error("电脑端 Codex 正在使用此会话，目前只支持发送普通文字。");
+    if (pending.cancelRequested) throw new AgentTurnStartCanceledError();
+    return this.startQueuedTurn(client, threadId, text, options.clientMessageId);
+  }
+
+  private async startQueuedTurn(
+    client: CodexAppServerClient,
+    threadId: string,
+    text: string,
+    clientId: string,
+  ) {
+    await queueDesktopTurn(client, threadId, text, clientId);
+    const turnId = this.createTurnId();
+    const controller = new AbortController();
+    this.queuedTurn = controller;
+    this.activeForegroundTurnId = turnId;
+    this.emitEvent({ type: "turn_started", provider: CODEX_PROVIDER });
+    const current = () =>
+      this.queuedTurn === controller && this.activeForegroundTurnId === turnId && !this.closed;
+    void followQueuedTurn(client, threadId, clientId, controller.signal)
+      .then(async (turn) => {
+        for (const raw of turn.items) {
+          const entries = await threadItemToTimelineEntries(raw, { cwd: this.config.cwd });
+          for (const item of entries) {
+            if (!current()) return;
+            if (item.type === "user_message")
+              this.rememberCodexUserMessageTurn(item.messageId, turn.id);
+            this.emitEvent({ type: "timeline", provider: CODEX_PROVIDER, item });
+          }
+        }
+        if (!current()) return;
+        this.emitEvent({ type: "turn_completed", provider: CODEX_PROVIDER });
+        return this.clearForegroundTurn();
+      })
+      .catch((error: unknown) => {
+        if (!current()) return;
+        this.emitEvent({
+          type: "turn_failed",
+          provider: CODEX_PROVIDER,
+          error: error instanceof Error ? error.message : "请检查电脑端 Codex 会话。",
+        });
+        this.clearForegroundTurn();
+      });
+    return { turnId };
   }
 
   private recordAcceptedTurnResponse(
@@ -6052,6 +6161,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   async forceInterrupt(): Promise<void> {
+    if (this.queuedTurn) throw new Error("请在电脑端 Codex 原会话中停止任务。");
     this.activeForceInterrupt ??= this.forceInterruptForegroundTurn().finally(() => {
       this.activeForceInterrupt = null;
     });
@@ -6064,6 +6174,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       pendingStart.cancelRequested = true;
       await pendingStart.promise;
     }
+    if (this.queuedTurn) throw new Error("请在电脑端 Codex 原会话中停止任务。");
     const foregroundTurnId = this.activeForegroundTurnId;
     const nativeTurnId = this.currentTurnId;
     if (!foregroundTurnId && !nativeTurnId) return;
@@ -6300,7 +6411,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     const loaded = z
       .object({ data: z.array(z.string()) })
       .parse(await this.client.request("thread/loaded/list", {}, 10_000));
-    const threadIds = new Set([this.currentThreadId, ...loaded.data]);
+    // A queue-only client cannot query terminals belonging to Desktop.
+    // Still check every thread actually loaded by our own process.
+    const threadIds = new Set(loaded.data);
+    if (!this.desktopWriter) threadIds.add(this.currentThreadId);
     for (const threadId of threadIds) {
       const response = z
         .object({ data: z.array(z.unknown()), nextCursor: z.string().nullable() })
@@ -6442,6 +6556,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   async close(): Promise<void> {
+    this.queuedTurn?.abort();
     this.closed = true;
     this.startupAbort.abort(this.createClosedError());
     this.connectAbort?.abort(this.createClosedError());
@@ -7794,6 +7909,8 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private clearForegroundTurnFields(): void {
+    this.queuedTurn?.abort();
+    this.queuedTurn = undefined;
     this.activeForegroundTurnId = null;
     this.pendingSubmissions = [];
     this.acceptedTurnId = null;
@@ -9312,6 +9429,10 @@ export class CodexAppServerAgentClient implements AgentClient {
       {
         ...this.sessionDeps(launchContext?.env),
         environment,
+        allowDesktopQueue:
+          !launchContext?.wrap &&
+          process.env.MOODYTIGER_HISTORY_SYNC === "1" &&
+          process.env.MOODYTIGER_CODEX_DESKTOP === "1",
       },
       false,
       goalsEnabled,

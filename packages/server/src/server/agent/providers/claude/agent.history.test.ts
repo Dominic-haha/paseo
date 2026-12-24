@@ -6,7 +6,14 @@ import { collectSessionTurnEvents } from "../test-utils/session-stream-adapter.j
 import { join } from "node:path";
 import { vi } from "vitest";
 import { desktopText, desktopLink, queueDesktopMessage } from "./desktop-link.js";
-import { findInbox, MobileViewers, privateInbox, waitForInbox } from "./desktop-inbox.js";
+import {
+  findInbox,
+  MobileViewers,
+  ownsViewer,
+  rememberViewer,
+  privateInbox,
+  waitForInbox,
+} from "./desktop-inbox.js";
 import { followDesktopTurn, replayDesktopPrompt, rememberPeerDelivery } from "./desktop-turn.js";
 import { describe, expect, test } from "vitest";
 
@@ -212,6 +219,24 @@ describe("desktop handoff", () => {
     expect(viewers.owns(sessionId, inbox)).toBe(false);
     viewers.opened(sessionId, inbox);
     expect(viewers.owns(sessionId, { ...inbox, ino: 4 })).toBe(false);
+  });
+
+  test("a mobile viewer survives a host restart only until the socket or desktop ownership changes", async ({
+    onTestFinished,
+  }) => {
+    const dir = await createTempDir("mt-viewers-");
+    vi.stubEnv("PASEO_HOME", dir);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const viewer = { pid: 7, path: "private", ino: 3, dev: 4, unstarted: true };
+    await rememberViewer(sessionId, viewer);
+    expect(await ownsViewer(sessionId, viewer, new MobileViewers())).toBe(true);
+    expect(await ownsViewer(sessionId, { ...viewer, ino: 4 }, new MobileViewers())).toBe(false);
+    expect(await ownsViewer(sessionId, viewer, new MobileViewers())).toBe(false);
+    await rememberViewer(sessionId, viewer);
+    expect(await ownsViewer(sessionId, { ...viewer, unstarted: false })).toBe(false);
+    expect(await ownsViewer(sessionId, viewer, new MobileViewers())).toBe(false);
   });
 
   test("a cold desktop opens the exact UUID once, an active one needs no launch", async () => {

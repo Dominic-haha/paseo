@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   AgentManager,
+  type ImportablePersistedAgentQueryOptions,
   type ManagedAgent,
   type ManagedImportableProviderSession,
 } from "./agent-manager.js";
@@ -889,7 +890,7 @@ function watchProviderHistory(provider = "codex") {
       updatedAt: "2026-05-02T00:00:00Z",
     }),
   };
-  const list = vi.fn(async () =>
+  const list = vi.fn(async (_options?: ImportablePersistedAgentQueryOptions) =>
     makeImportableSessionsResult(
       ["one", "two", "archived"].map((id) =>
         makeImportableSession({
@@ -987,7 +988,7 @@ test("the first reconnect page can use a recent complete catalog while refreshin
   expect(paged).toBe(watcher.catalog());
   await vi.advanceTimersByTimeAsync(91000);
   const expired = watcher.catalog(200);
-  expect(expired).toBe(watcher.catalog());
+  expect(await expired).toBe(await watcher.catalog());
   await expired;
   watcher.invalidateCatalog();
   list.mockResolvedValueOnce({
@@ -996,7 +997,7 @@ test("the first reconnect page can use a recent complete catalog while refreshin
   });
   await watcher.catalog();
   await vi.advanceTimersByTimeAsync(20000);
-  expect(watcher.catalog(200)).toBe(watcher.catalog());
+  expect(await watcher.catalog(200)).toBe(await watcher.catalog());
 });
 
 test("Claude returns a settled turn promptly without blocking on the full directory", async () => {
@@ -2347,4 +2348,44 @@ test("importProviderSession seeds the new workspace title when re-importing an a
   expect((await env.workspaceRegistry.get(reimported.createdWorkspace!.workspaceId))?.title).toBe(
     "Paseo Renamed Title",
   );
+});
+
+test("a cold automatic directory can show ready providers without caching an incomplete page", async () => {
+  const { watcher, list } = watchProviderHistory();
+  const full = await list.getMockImplementation()!();
+  let finish!: (value: typeof full) => void;
+  list.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const background = watcher.catalog();
+  const preview = watcher.catalog(200);
+  const partial = {
+    sessions: full.sessions.slice(0, 1),
+    providerErrors: [{ provider: "antigravity", message: "loading" }],
+  };
+  await vi.advanceTimersByTimeAsync(700);
+  list.mock.calls[0]?.[0]?.onCatalogProgress?.(partial);
+  expect(await preview).toBe(partial);
+  expect(watcher.catalog(1)).toBe(background);
+  finish(full);
+  expect(await background).toBe(full);
+  expect(await watcher.catalog(200)).toBe(full);
+  expect(list).toHaveBeenCalledOnce();
+});
+
+test("Codex desktop sync waits for a stable revision and releases its watcher", async () => {
+  vi.stubEnv("MOODYTIGER_CODEX_DESKTOP", "1");
+  onTestFinished(() => vi.unstubAllEnvs());
+  const { watcher, advanceStamp, sync } = watchProviderHistory();
+  const release = watcher.watch(["one"]);
+  await vi.advanceTimersByTimeAsync(1150);
+  expect(sync).toHaveBeenCalledOnce();
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(4300);
+  expect(sync).toHaveBeenCalledTimes(2);
+  release();
+  expect(vi.getTimerCount()).toBe(0);
 });

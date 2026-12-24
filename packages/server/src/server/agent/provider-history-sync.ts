@@ -27,10 +27,18 @@ interface Watch {
 
 const CATALOG_FRESH_MS = 15_000;
 const RECONNECT_CATALOG_MS = 90_000;
+const FIRST_PAGE_BUDGET_MS = 650;
 const POLL_MS = 12000;
 const SETTLE_MS = 4000;
 const CLAUDE_POLL_MS = 1800;
-const CLAUDE_SETTLE_MS = 800;
+const CODEX_POLL_MS = 3500;
+const FAST_SETTLE_MS = 800;
+
+function fastHistory(provider: string) {
+  return (
+    provider === "claude" || (provider === "codex" && process.env.MOODYTIGER_CODEX_DESKTOP === "1")
+  );
+}
 
 // A timeline subscription already follows navigation, reconnects and split
 // panes. Multiple readers share one provider scan and one mutation per chat.
@@ -43,6 +51,8 @@ export class ProviderHistorySync {
   };
   private index?: {
     expires: number;
+    preview: Promise<Awaited<ReturnType<HistorySyncOptions["list"]>>>;
+    started: number;
     request: ReturnType<HistorySyncOptions["list"]>;
   };
   private timer?: ReturnType<typeof setTimeout>;
@@ -53,6 +63,39 @@ export class ProviderHistorySync {
   invalidateCatalog() {
     this.index = undefined;
     this.ready = undefined;
+  }
+
+  // Only the automatic, first, single-page read may finish progressively.
+  // Clients retain previously loaded rows for pending providers. All other
+  // reads (including pagination) await the same complete scan.
+  private firstPage(index: NonNullable<typeof this.index>, size: number) {
+    if (size < 200 || index.expires !== Infinity) return index.request;
+    return new Promise<Awaited<typeof index.request>>((resolve, reject) => {
+      const timer = setTimeout(
+        () => {
+          void index.preview.then((preview) => {
+            if (
+              this.index === index &&
+              preview.sessions.length > 0 &&
+              preview.sessions.length <= size
+            )
+              return resolve(preview);
+            return undefined;
+          });
+        },
+        Math.max(0, index.started + FIRST_PAGE_BUDGET_MS - Date.now()),
+      );
+      void index.request.then(
+        (result) => {
+          clearTimeout(timer);
+          return resolve(result);
+        },
+        (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    });
   }
 
   // Coalesce the startup scan, tablet reconnects and all pages of one read.
@@ -69,17 +112,28 @@ export class ProviderHistorySync {
       now - cached.at <= RECONNECT_CATALOG_MS;
     if (previous && previous.expires > now) {
       if (fast && previous.expires === Infinity) return Promise.resolve(cached.listing);
-      return previous.request;
+      return this.firstPage(previous, reconnectPageSize);
     }
+    let publish!: (result: Awaited<ReturnType<HistorySyncOptions["list"]>>) => void;
+    const preview = new Promise<Awaited<ReturnType<HistorySyncOptions["list"]>>>((resolve) => {
+      publish = resolve;
+    });
     const request = this.options.list({
       limit: Number.MAX_SAFE_INTEGER,
       metadataOnly: true,
       fullCatalog: true,
+      onCatalogProgress: publish,
     });
-    const index: NonNullable<typeof this.index> = { request, expires: Infinity };
+    const index: NonNullable<typeof this.index> = {
+      request,
+      preview,
+      expires: Infinity,
+      started: now,
+    };
     this.index = index;
     void request.then(
       (listing) => {
+        publish(listing);
         index.expires = Date.now() + CATALOG_FRESH_MS;
         if (this.index === index)
           this.ready = listing.providerErrors.length ? undefined : { listing, at: Date.now() };
@@ -91,9 +145,9 @@ export class ProviderHistorySync {
       },
     );
     // A new connection can paint the recent directory while slow providers
-    // start. Never mix pages, serve partial results or delay the next poll.
+    // start. A cached complete page takes priority over any preview.
     if (fast) return Promise.resolve(cached.listing);
-    return request;
+    return this.firstPage(index, reconnectPageSize);
   }
 
   watch(ids: readonly string[]): () => void {
@@ -198,7 +252,7 @@ export class ProviderHistorySync {
 
   private async tick() {
     this.scanning = true;
-    let claudeDelay = POLL_MS;
+    let fastDelay = POLL_MS;
     try {
       const groups = new Map<string, Array<{ target: HistoryTarget; watch: Watch }>>();
       for (const [agentId, watch] of this.watches) {
@@ -213,7 +267,8 @@ export class ProviderHistorySync {
       if (scanOthers) this.nextOtherScan = Date.now() + POLL_MS;
       await Promise.all(
         Array.from(groups, async ([provider, group]) => {
-          if (provider === "claude") claudeDelay = CLAUDE_POLL_MS;
+          if (fastHistory(provider))
+            fastDelay = Math.min(fastDelay, provider === "claude" ? CLAUDE_POLL_MS : CODEX_POLL_MS);
           else if (!scanOthers) return;
           try {
             const activity = await this.activity(provider);
@@ -241,10 +296,10 @@ export class ProviderHistorySync {
       this.scanning = false;
       for (const watch of this.watches.values()) {
         if (watch.pending === undefined) continue;
-        if (watch.provider === "claude") claudeDelay = CLAUDE_SETTLE_MS;
+        if (watch.provider && fastHistory(watch.provider)) fastDelay = FAST_SETTLE_MS;
         else this.nextOtherScan = Math.min(this.nextOtherScan, Date.now() + SETTLE_MS);
       }
-      this.schedule(Math.min(claudeDelay, Math.max(350, this.nextOtherScan - Date.now())));
+      this.schedule(Math.min(fastDelay, Math.max(350, this.nextOtherScan - Date.now())));
     }
   }
 
@@ -266,7 +321,7 @@ export class ProviderHistorySync {
     // A writer may still be streaming. Require the same change twice, then
     // let the adapter replay a complete turn before advancing the cursor.
     watch.provider = target.provider;
-    const settle = target.provider === "claude" ? CLAUDE_SETTLE_MS : SETTLE_MS;
+    const settle = fastHistory(target.provider) ? FAST_SETTLE_MS : SETTLE_MS;
     if (!sending && (watch.pending !== stamp || Date.now() - stamp < settle)) {
       watch.pending = stamp;
       return;

@@ -559,6 +559,7 @@ export type ImportablePersistedAgentQueryOptions = Omit<ListImportableSessionsOp
    * built-in importable allowlist + enabled + non-derived rules.
    */
   providerFilter?: Set<string>;
+  onCatalogProgress?: (snapshot: ManagedImportableSessionsResult) => void;
 };
 
 export interface ManagedImportableProviderSession extends ImportableProviderSession {
@@ -2141,6 +2142,8 @@ export class AgentManager {
         !!client.listImportableSessions &&
         this.isProviderImportable(provider, options?.providerFilter),
     );
+    const pending = new Set(providerEntries.map(([id]) => id));
+    const available: ManagedImportableProviderSession[] = [];
     const providerResults = await Promise.all(
       providerEntries.map(async ([provider, client]) => {
         const cancellation = new AbortController();
@@ -2158,12 +2161,22 @@ export class AgentManager {
             IMPORTABLE_SESSION_LIST_TIMEOUT_MS,
             `Timed out listing importable sessions for provider '${provider}' after ${IMPORTABLE_SESSION_LIST_TIMEOUT_MS}ms`,
           );
-          return {
-            sessions: sessions
-              .filter((session) => matchesImportableSessionQuery(session, options?.query))
-              .map((session) => Object.assign(session, { provider })),
-            error: null,
-          };
+          const rows = sessions
+            .filter((session) => matchesImportableSessionQuery(session, options?.query))
+            .map((session) => Object.assign(session, { provider }));
+          if (options?.onCatalogProgress) {
+            pending.delete(provider);
+            available.push(...rows);
+            if (pending.size && !pending.has("claude") && !pending.has("codex"))
+              options.onCatalogProgress({
+                sessions: available.slice(),
+                providerErrors: Array.from(pending, (id) => ({
+                  provider: id,
+                  message: "会话列表仍在加载",
+                })),
+              });
+          }
+          return { sessions: rows, error: null };
         } catch (error) {
           cancellation.abort(error);
           // Some providers read history without a CLI, so only skip when listing needs one.

@@ -9,7 +9,7 @@ import {
   sendToInbox,
   desktopInboxEnabled,
   findInbox,
-  mobileViewers,
+  ownsViewer,
   openInbox,
 } from "./desktop-inbox.js";
 import { followDesktopTurn, replayDesktopPrompt } from "./desktop-turn.js";
@@ -3018,8 +3018,14 @@ class ClaudeAgentSession implements AgentSession {
     if (this.shouldSyncDesktop(options)) {
       const live =
         sessionId && (await findInbox(claudeConfigDir(this.harnessEnvironment), sessionId));
-      if (sessionId && live && !mobileViewers.owns(sessionId, live))
+      if (sessionId && live && !(await ownsViewer(sessionId, live))) {
+        if (live.standby) {
+          const remote = await desktopLink(sessionId);
+          if (!remote) throw new Error("Claude 原窗口还在待机，未确认接收权限。消息尚未发送。");
+          return this.startDesktopTurn(sessionId, remote, prompt, options);
+        }
         return this.startDesktopTurn(sessionId, null, prompt, options);
+      }
       // A just-opened desktop may not yet know its inbound permission mode.
       // Let the native SDK finish this turn before revealing a dormant chat.
       this.revealAfterTurn = true;

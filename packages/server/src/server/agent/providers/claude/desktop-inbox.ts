@@ -1,4 +1,5 @@
-import { lstat, readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, readFile, readdir, mkdir, writeFile, unlink } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +29,7 @@ const registration = z.object({
   messagingSocketPath: z.string().optional(),
   peerProtocol: z.number().optional(),
   promptedAt: z.number().optional(),
+  spare: z.boolean().optional(),
 });
 
 export async function privateInbox(path: string, pid: number) {
@@ -94,7 +96,8 @@ export async function findInbox(configDir: string, sessionId: string) {
   if (!desktop) return;
   if (!desktop.messagingSocketPath || desktop.peerProtocol !== 1) throw new Error(unavailable);
   const inbox = await privateInbox(desktop.messagingSocketPath, desktop.pid);
-  return { ...inbox, unstarted: desktop.entrypoint === "claude-desktop" && !desktop.promptedAt };
+  const unstarted = desktop.entrypoint === "claude-desktop" && !desktop.promptedAt;
+  return { ...inbox, unstarted, standby: unstarted && desktop.spare === true };
 }
 
 // --desktop accepts a session UUID only on a terminal. Give it a short-lived
@@ -148,7 +151,52 @@ export class MobileViewers {
   }
 }
 
-export const mobileViewers = new MobileViewers();
+const mobileViewers = new MobileViewers();
+
+// A daemon restart must not turn an SDK-owned viewer into an inbound
+// destination. Keep only a private proof for the exact live socket, never
+// a durable permission for the session id or a path supplied by a client.
+function viewerProof(sessionId: string, inbox: Inbox) {
+  const home = process.env.PASEO_HOME;
+  if (!home || !z.string().uuid().safeParse(sessionId).success) return;
+  const dir = join(home, "claude-viewers");
+  const key = createHash("sha256").update(sessionId).digest("hex");
+  const value = createHash("sha256")
+    .update(JSON.stringify([sessionId, inbox.pid, inbox.path, inbox.ino, inbox.dev]))
+    .digest("hex");
+  return { dir, path: join(dir, key), value };
+}
+
+export async function rememberViewer(sessionId: string, inbox: Inbox) {
+  mobileViewers.opened(sessionId, inbox);
+  const proof = viewerProof(sessionId, inbox);
+  if (!proof) return;
+  try {
+    await mkdir(proof.dir, { recursive: true, mode: 0o700 });
+    await unlink(proof.path).catch(() => {});
+    await writeFile(proof.path, proof.value, { flag: "wx", mode: 0o600 });
+  } catch {
+    // The in-process record still works on read-only hosts.
+  }
+}
+
+export async function ownsViewer(
+  sessionId: string,
+  current: Inbox & { unstarted: boolean },
+  viewers = mobileViewers,
+) {
+  if (viewers.owns(sessionId, current)) return true;
+  const proof = viewerProof(sessionId, current);
+  if (!proof) return false;
+  const stored = await readFile(proof.path, "utf8").catch(() => null);
+  if (!stored) return false;
+  if (!current.unstarted || stored !== proof.value) {
+    await unlink(proof.path).catch(() => {});
+    return false;
+  }
+  viewers.opened(sessionId, current);
+  return true;
+}
 
 export async function waitForInbox(input: {
   sessionId: string;
@@ -156,7 +204,7 @@ export async function waitForInbox(input: {
   signal: AbortSignal;
   lookup: () => Promise<Inbox | undefined>;
   launch?: typeof openDesktop;
-  onOpened?: (inbox: Inbox) => void;
+  onOpened?: (inbox: Inbox) => void | Promise<void>;
 }) {
   const { sessionId, cwd, signal, lookup, launch = openDesktop } = input;
   signal.throwIfAborted();
@@ -168,7 +216,7 @@ export async function waitForInbox(input: {
     await delay(250, undefined, { signal });
     const next = await lookup();
     if (next) {
-      if (opened) input.onOpened?.(next);
+      if (opened) await input.onOpened?.(next);
       return next;
     }
   }
@@ -184,7 +232,7 @@ export function openInbox(input: {
   return waitForInbox({
     ...input,
     lookup: () => findInbox(input.configDir, input.sessionId),
-    onOpened: (inbox) => mobileViewers.opened(input.sessionId, inbox),
+    onOpened: (inbox) => rememberViewer(input.sessionId, inbox),
   });
 }
 
@@ -199,7 +247,7 @@ export async function sendToInbox(input: {
   const lookup = () => findInbox(input.configDir, input.sessionId);
   // If the active receiver vanished, do not launch or redirect this send.
   const target = await lookup();
-  if (!target) throw new Error(unavailable);
+  if (!target || target.standby) throw new Error(unavailable);
   signal.throwIfAborted();
   // A failed write or a held message is ambiguous. Never fall through to
   // another writer. Claude enforces its normal peer approval policy.
@@ -217,6 +265,7 @@ export async function sendToInbox(input: {
           signal.aborted ||
           socket.destroyed ||
           !current ||
+          current.standby ||
           current.pid !== target.pid ||
           current.ino !== target.ino ||
           current.dev !== target.dev ||

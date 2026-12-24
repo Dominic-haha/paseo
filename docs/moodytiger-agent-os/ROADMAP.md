@@ -117,3 +117,14 @@ The sync host can try routing a plain-text turn through Claude's signed-in CLI f
 Keep this disabled for business conversations until you verify the original window with an empty test conversation. On an opted-in host, `$PASEO_HOME/claude-desktop-links.json` is a private JSON object mapping each local Claude CLI session UUID to its unique remote session ID. Use only a verified pair from the same account. An incorrect binding can send text to a different conversation before the local transcript check detects it. Never commit this file. Unlinked conversations keep the ordinary SDK path.
 
 A CLI receipt confirms queuing only. Check for the matching new prompt and the reply in the original Desktop window and on the phone. Cancellation stops observation, so check Desktop for running work. If the result is unclear, check that original conversation before sending again.
+
+### Local desktop writers
+
+Enable automatic history on the personal host before using either desktop adapter. Each desktop adapter is opt-in. Only enable these on a trusted personal host where paired clients may send work under the native session's model and permissions.
+
+- `MOODYTIGER_CODEX_DESKTOP=1` allows a plain text follow-up through the native Codex queue when the default local Codex home reports an active writer for that exact thread. The writer must support `thread/queue/add` and consume its queue. MT Relay checks the receipt, then follows the client message ID through completion. Approvals and cancellation stay with the native writer. A lost receipt or a timeout can leave a message queued. Check the original conversation before retrying.
+- `MOODYTIGER_CLAUDE_DESKTOP=1` on macOS lets MT Relay open a completed mobile chat with Claude's local CLI. A standby viewer may show only the first turn. The host remembers the specific viewer across host restarts using a private fingerprint in `$PASEO_HOME/claude-viewers`. While that viewer is uninitialized, mobile follow-ups continue through the SDK. When Desktop starts processing local prompts, the host uses its live inbox. A busy or unknown standby viewer does not receive speculative messages. Cross-session permissions still apply.
+
+For acceptance, open a fresh test conversation and leave the desktop window in place. Send two distinct prompts from the phone without typing on the computer. Verify both replies on the phone, in the native thread, and visibly in the original window. Check a separate desktop follow-up on the phone without refreshing. A transcript match alone cannot confirm that the desktop window repainted.
+
+An automatic first directory request for 200 rows can show a single page of ready providers after 650 ms when Claude and Codex have finished. Slower providers are marked as pending so the phone can retain their previous rows. Normal polling picks up the complete scan. Filtered or paged reads still use the full result.

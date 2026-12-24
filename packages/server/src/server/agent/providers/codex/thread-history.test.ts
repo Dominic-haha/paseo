@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
+import { followQueuedTurn, queueDesktopTurn, writerConflict } from "./desktop-queue.js";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentSession, AgentStreamEvent } from "../../agent-sdk-types.js";
 import { CodexAppServerAgentClient } from "../codex-app-server-agent.js";
@@ -231,5 +232,66 @@ describe("Codex thread history", () => {
       await session.close();
     }
     appServer.assertNoErrors();
+  });
+});
+
+describe("Codex desktop writer", () => {
+  const thread = "6f17c123-ce46-445c-865f-980047f21d0d";
+  const prompt = { type: "userMessage", clientId: "mobile" };
+  const turn = {
+    id: "native",
+    items: [prompt, { type: "agentMessage", text: "answer" }],
+    status: "completed",
+  };
+
+  test("requires an exact native writer conflict", () => {
+    expect(writerConflict(thread, `thread ${thread} already has an active writer: busy`)).toBe(
+      true,
+    );
+    expect(writerConflict(thread, "thread other already has an active writer")).toBe(false);
+    expect(writerConflict(thread, "failed to resume")).toBe(false);
+  });
+  test("enqueues once without altering the native model or permissions and rejects a mismatched receipt", async () => {
+    const request = vi
+      .fn()
+      .mockResolvedValue({ queuedSubmission: { id: "one", clientUserMessageId: "other" } });
+    await expect(queueDesktopTurn({ request }, thread, "hello", "mobile")).rejects.toThrow(
+      /未确认/,
+    );
+    expect(request).toHaveBeenCalledExactlyOnceWith("thread/queue/add", {
+      threadId: thread,
+      input: [{ type: "text", text: "hello" }],
+      clientUserMessageId: "mobile",
+    });
+  });
+  test("waits through unrelated and partially persisted turns for the exact client id", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [{ ...turn, items: [{ ...prompt, clientId: "different" }] }] })
+      .mockResolvedValueOnce({
+        data: [{ ...turn, items: [prompt], status: "interrupted", completedAt: null }],
+      })
+      .mockResolvedValueOnce({ data: [turn] });
+    const result = followQueuedTurn({ request }, thread, "mobile", new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(await result).toEqual(turn);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+  test("ambiguous queue echoes never claim another turn or re-submit", async () => {
+    const request = vi.fn().mockResolvedValue({ data: [turn, { ...turn, id: "duplicate" }] });
+    await expect(
+      followQueuedTurn({ request }, thread, "mobile", new AbortController().signal),
+    ).rejects.toThrow(/未确认/);
+    expect(request).toHaveBeenCalledOnce();
+    await expect(
+      followQueuedTurn({ request }, thread, "mobile", AbortSignal.abort()),
+    ).rejects.toThrow();
+    expect(request).toHaveBeenCalledOnce();
   });
 });
