@@ -22,6 +22,33 @@ function userText(entry: ClaudeReplayEntry): string | null {
 
 const uncertain = "Claude 桌面端尚未确认这条消息，请先查看原会话，避免重复发送。";
 
+// Claude Code can wrap --cloud delivery as a peer request. Only match the
+// exact outbound text for this turn. Never rewrite the native transcript,
+// expose unrelated metadata, or change Claude's permission handling.
+function matchPeerPrompt(entry: ClaudeReplayEntry, expected: string): ClaudeReplayEntry | null {
+  const origin = entry.origin;
+  if (
+    entry.type !== "user" ||
+    entry.isMeta !== true ||
+    entry.turnOrigin !== "peer" ||
+    !origin ||
+    typeof origin !== "object" ||
+    !("kind" in origin) ||
+    origin.kind !== "peer"
+  ) {
+    return null;
+  }
+  const body = entry.message?.content;
+  const prefix = "Another Claude session sent a message:\n";
+  const suffix = "\n\nThis came from another Claude session";
+  if (typeof body !== "string" || !body.startsWith(prefix)) throw new Error(uncertain);
+  const end = body.lastIndexOf(suffix);
+  if (end < prefix.length || body.slice(prefix.length, end).trim() !== expected.trim()) {
+    throw new Error(uncertain);
+  }
+  return { ...entry, isMeta: false, message: { ...entry.message, content: expected } };
+}
+
 // A successful enqueue alone cannot prove which desktop thread processed a turn.
 // Require a new matching prompt in the original transcript before publishing its reply.
 class DesktopReply {
@@ -32,9 +59,11 @@ class DesktopReply {
 
   constructor(private readonly turn: DesktopTurn) {}
 
-  async receive(entry: ClaudeReplayEntry): Promise<boolean> {
+  async receive(record: ClaudeReplayEntry): Promise<boolean> {
     this.turn.signal.throwIfAborted();
-    if (entry.sessionId !== this.turn.sessionId || entry.isSidechain || entry.isMeta) return false;
+    if (record.sessionId !== this.turn.sessionId || record.isSidechain) return false;
+    const entry = record.isMeta ? matchPeerPrompt(record, this.turn.text) : record;
+    if (!entry) return false;
     if (typeof entry.uuid === "string") {
       if (this.seen.has(entry.uuid)) return false;
       this.seen.add(entry.uuid);

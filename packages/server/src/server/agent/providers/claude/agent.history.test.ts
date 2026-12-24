@@ -97,6 +97,45 @@ describe("desktop handoff", () => {
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
+  test("matches only the queued peer text, ignoring other metadata and rejecting mismatched peers", async () => {
+    const dir = await createTempDir("mt-peer-");
+    const file = join(dir, "session.jsonl");
+    await writeFile(file, "");
+    const peer = (value: string) =>
+      row(
+        "user",
+        "peer-1",
+        "Another Claude session sent a message:\n" +
+          value +
+          "\n\nThis came from another Claude session — test",
+        { isMeta: true, turnOrigin: "peer", origin: { kind: "peer" } },
+      );
+    const onRecord = vi.fn(async (_entry: unknown) => {});
+    const input = { file, sessionId, text, signal: new AbortController().signal, onRecord };
+    await expect(
+      followDesktopTurn({
+        ...input,
+        deliver: () => appendFile(file, peer(text + " extra")),
+      }),
+    ).rejects.toThrow("重复发送");
+    expect(onRecord).not.toHaveBeenCalled();
+    await followDesktopTurn({
+      ...input,
+      deliver: () =>
+        appendFile(
+          file,
+          row("user", "hidden", text, { isMeta: true }) +
+            peer(text) +
+            row("assistant", "answer", "ok"),
+        ),
+    });
+    expect(onRecord).toHaveBeenCalledTimes(2);
+    expect(onRecord.mock.calls[0]?.[0]).toMatchObject({
+      uuid: "peer-1",
+      message: { content: text },
+    });
+  });
+
   test("never retries if another prompt wins or delivery is ambiguous", async () => {
     const dir = await createTempDir("mt-desktop-");
     const file = join(dir, "session.jsonl");
