@@ -27,6 +27,7 @@ const registration = z.object({
   status: z.string(),
   messagingSocketPath: z.string().optional(),
   peerProtocol: z.number().optional(),
+  promptedAt: z.number().optional(),
 });
 
 export async function privateInbox(path: string, pid: number) {
@@ -92,7 +93,8 @@ export async function findInbox(configDir: string, sessionId: string) {
   }
   if (!desktop) return;
   if (!desktop.messagingSocketPath || desktop.peerProtocol !== 1) throw new Error(unavailable);
-  return privateInbox(desktop.messagingSocketPath, desktop.pid);
+  const inbox = await privateInbox(desktop.messagingSocketPath, desktop.pid);
+  return { ...inbox, unstarted: desktop.entrypoint === "claude-desktop" && !desktop.promptedAt };
 }
 
 // --desktop accepts a session UUID only on a terminal. Give it a short-lived
@@ -117,12 +119,44 @@ async function openDesktop(sessionId: string, cwd: string, signal: AbortSignal) 
 }
 
 type Inbox = Awaited<ReturnType<typeof privateInbox>>;
+// Only a viewer launched by this host after a mobile turn may leave ownership
+// with that same SDK. Never infer ownership from an idle status alone.
+export class MobileViewers {
+  private readonly viewers = new Map<string, Inbox>();
+
+  opened(sessionId: string, inbox: Inbox) {
+    if (this.viewers.size >= 128) {
+      const oldest = this.viewers.keys().next();
+      if (!oldest.done) this.viewers.delete(oldest.value);
+    }
+    this.viewers.set(sessionId, inbox);
+  }
+
+  owns(sessionId: string, current: Inbox & { unstarted: boolean }) {
+    const prior = this.viewers.get(sessionId);
+    if (
+      prior &&
+      current.unstarted &&
+      prior.pid === current.pid &&
+      prior.dev === current.dev &&
+      prior.ino === current.ino &&
+      prior.path === current.path
+    )
+      return true;
+    this.viewers.delete(sessionId);
+    return false;
+  }
+}
+
+export const mobileViewers = new MobileViewers();
+
 export async function waitForInbox(input: {
   sessionId: string;
   cwd: string;
   signal: AbortSignal;
   lookup: () => Promise<Inbox | undefined>;
   launch?: typeof openDesktop;
+  onOpened?: (inbox: Inbox) => void;
 }) {
   const { sessionId, cwd, signal, lookup, launch = openDesktop } = input;
   signal.throwIfAborted();
@@ -133,7 +167,10 @@ export async function waitForInbox(input: {
   for (let i = 0; i < (opened ? 48 : 4); i++) {
     await delay(250, undefined, { signal });
     const next = await lookup();
-    if (next) return next;
+    if (next) {
+      if (opened) input.onOpened?.(next);
+      return next;
+    }
   }
   throw new Error(unavailable);
 }
@@ -144,7 +181,11 @@ export function openInbox(input: {
   configDir: string;
   signal: AbortSignal;
 }) {
-  return waitForInbox({ ...input, lookup: () => findInbox(input.configDir, input.sessionId) });
+  return waitForInbox({
+    ...input,
+    lookup: () => findInbox(input.configDir, input.sessionId),
+    onOpened: (inbox) => mobileViewers.opened(input.sessionId, inbox),
+  });
 }
 
 export async function sendToInbox(input: {
@@ -156,7 +197,9 @@ export async function sendToInbox(input: {
 }) {
   const { signal, text } = input;
   const lookup = () => findInbox(input.configDir, input.sessionId);
-  const target = await openInbox(input);
+  // If the active receiver vanished, do not launch or redirect this send.
+  const target = await lookup();
+  if (!target) throw new Error(unavailable);
   signal.throwIfAborted();
   // A failed write or a held message is ambiguous. Never fall through to
   // another writer. Claude enforces its normal peer approval policy.

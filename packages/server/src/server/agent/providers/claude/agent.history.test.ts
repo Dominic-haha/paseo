@@ -6,7 +6,7 @@ import { collectSessionTurnEvents } from "../test-utils/session-stream-adapter.j
 import { join } from "node:path";
 import { vi } from "vitest";
 import { desktopText, desktopLink, queueDesktopMessage } from "./desktop-link.js";
-import { findInbox, privateInbox, waitForInbox } from "./desktop-inbox.js";
+import { findInbox, MobileViewers, privateInbox, waitForInbox } from "./desktop-inbox.js";
 import { followDesktopTurn, replayDesktopPrompt, rememberPeerDelivery } from "./desktop-turn.js";
 import { describe, expect, test } from "vitest";
 
@@ -199,6 +199,19 @@ describe("desktop handoff", () => {
       const unrelated = { ...entry, ...changed };
       expect(await replayDesktopPrompt(unrelated)).toBe(unrelated);
     }
+  });
+
+  test("only a newly opened mobile viewer stays SDK-owned until Desktop receives its first prompt", () => {
+    const viewers = new MobileViewers();
+    const inbox = { pid: 1, ino: 2, dev: 3, path: "private", unstarted: true };
+    expect(viewers.owns(sessionId, inbox)).toBe(false);
+    viewers.opened(sessionId, inbox);
+    expect(viewers.owns(sessionId, inbox)).toBe(true);
+    expect(viewers.owns("another", inbox)).toBe(false);
+    expect(viewers.owns(sessionId, { ...inbox, unstarted: false })).toBe(false);
+    expect(viewers.owns(sessionId, inbox)).toBe(false);
+    viewers.opened(sessionId, inbox);
+    expect(viewers.owns(sessionId, { ...inbox, ino: 4 })).toBe(false);
   });
 
   test("a cold desktop opens the exact UUID once, an active one needs no launch", async () => {

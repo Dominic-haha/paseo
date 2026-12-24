@@ -5,7 +5,13 @@ import {
   queueDesktopMessage,
   requireIdleDesktop,
 } from "./desktop-link.js";
-import { sendToInbox, desktopInboxEnabled, findInbox, openInbox } from "./desktop-inbox.js";
+import {
+  sendToInbox,
+  desktopInboxEnabled,
+  findInbox,
+  mobileViewers,
+  openInbox,
+} from "./desktop-inbox.js";
 import { followDesktopTurn, replayDesktopPrompt } from "./desktop-turn.js";
 import { ClaudeResultMeter } from "./metrics.js";
 import { ClaudeRuntimeSafety } from "./runtime-safety.js";
@@ -3012,7 +3018,8 @@ class ClaudeAgentSession implements AgentSession {
     if (this.shouldSyncDesktop(options)) {
       const live =
         sessionId && (await findInbox(claudeConfigDir(this.harnessEnvironment), sessionId));
-      if (sessionId && live) return this.startDesktopTurn(sessionId, null, prompt, options);
+      if (sessionId && live && !mobileViewers.owns(sessionId, live))
+        return this.startDesktopTurn(sessionId, null, prompt, options);
       // A just-opened desktop may not yet know its inbound permission mode.
       // Let the native SDK finish this turn before revealing a dormant chat.
       this.revealAfterTurn = true;
