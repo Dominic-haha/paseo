@@ -48,6 +48,9 @@ type ControlMessage =
 const CONTROL_PING_INTERVAL_MS = 10_000;
 const CONTROL_STALE_TIMEOUT_MS = 30_000;
 const CONTROL_READY_TIMEOUT_MS = 8_000;
+// The relay nudges at 10s and resets the shared control channel at 15s.
+// Leave room for one full handshake after a stalled initial connection.
+const FIRST_DATA_OPEN_MS = 3_500;
 const RELAY_WEBSOCKET_OPTIONS = {
   handshakeTimeout: 10_000,
   perMessageDeflate: false,
@@ -316,12 +319,12 @@ export function startRelayTransport({
       if (msg.type === "disconnected") {
         const existing = dataSockets.get(msg.connectionId);
         if (existing) {
+          dataSockets.delete(msg.connectionId);
           try {
             existing.close(1001, "Client disconnected");
           } catch {
             // ignore
           }
-          dataSockets.delete(msg.connectionId);
         }
       }
     });
@@ -339,7 +342,7 @@ export function startRelayTransport({
     }, delayMs);
   };
 
-  const ensureClientDataSocket = (connectionId: string): void => {
+  const ensureClientDataSocket = (connectionId: string, retry = false): void => {
     if (stopped) return;
     if (!connectionId) return;
     if (dataSockets.has(connectionId)) return;
@@ -355,19 +358,25 @@ export function startRelayTransport({
     dataSockets.set(connectionId, socket);
 
     let attached = false;
-    const openTimeout = setTimeout(() => {
-      if (stopped) return;
-      if (socket.readyState === WebSocket.OPEN) return;
-      relayLogger.warn({ connectionId }, "relay_data_open_timeout_terminating");
-      try {
-        socket.terminate();
-      } catch {
-        // ignore
-      }
-    }, 15_000);
+    const openingControl = controlWs;
+    const openTimeout = setTimeout(
+      () => {
+        if (stopped) return;
+        if (dataSockets.get(connectionId) !== socket || socket.readyState !== WebSocket.CONNECTING)
+          return;
+        relayLogger.warn({ connectionId, retry }, "relay_data_open_timeout_terminating");
+        try {
+          socket.terminate();
+        } catch {
+          // ignore
+        }
+      },
+      retry ? 15_000 : FIRST_DATA_OPEN_MS,
+    );
 
     socket.on("open", () => {
       clearTimeout(openTimeout);
+      if (stopped || dataSockets.get(connectionId) !== socket) return;
       relayLogger.info({ connectionId }, "relay_data_connected");
       if (attached) return;
       attached = true;
@@ -387,6 +396,18 @@ export function startRelayTransport({
       );
       if (dataSockets.get(connectionId) === socket) {
         dataSockets.delete(connectionId);
+        // Never race two server sockets, replay an attached session, or
+        // reconnect a client removed by the relay while opening.
+        if (
+          !attached &&
+          !retry &&
+          code === 1006 &&
+          !stopped &&
+          controlWs === openingControl &&
+          controlWs?.readyState === WebSocket.OPEN
+        ) {
+          ensureClientDataSocket(connectionId, true);
+        }
       }
     });
 

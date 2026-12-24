@@ -24,6 +24,8 @@ interface Watch {
   pending?: number;
 }
 
+const CATALOG_FRESH_MS = 15_000;
+const RECONNECT_CATALOG_MS = 90_000;
 const POLL_MS = 12000;
 const SETTLE_MS = 4000;
 
@@ -32,7 +34,11 @@ const SETTLE_MS = 4000;
 export class ProviderHistorySync {
   private readonly watches = new Map<string, Watch>();
   private readonly listings = new Map<string, Promise<Map<string, number>>>();
-  private index?: { expires: number; request: ReturnType<HistorySyncOptions["list"]> };
+  private index?: {
+    expires: number;
+    request: ReturnType<HistorySyncOptions["list"]>;
+    completeSize?: number;
+  };
   private timer?: ReturnType<typeof setTimeout>;
   private scanning = false;
   constructor(private readonly options: HistorySyncOptions) {}
@@ -44,18 +50,21 @@ export class ProviderHistorySync {
   // Coalesce the startup scan, tablet reconnects and all pages of one read.
   // Only descriptors are held in memory. Never open a writer or create a
   // workspace just because a session appeared on disk.
-  catalog() {
-    if (this.index && this.index.expires > Date.now()) return this.index.request;
+  catalog(reconnectPageSize = 0) {
+    const previous = this.index;
+    const now = Date.now();
+    if (previous && previous.expires > now) return previous.request;
     const request = this.options.list({
       limit: Number.MAX_SAFE_INTEGER,
       metadataOnly: true,
       fullCatalog: true,
     });
-    const index = { request, expires: Infinity };
+    const index: NonNullable<typeof this.index> = { request, expires: Infinity };
     this.index = index;
     void request.then(
-      () => {
-        index.expires = Date.now() + 15000;
+      (listing) => {
+        index.expires = Date.now() + CATALOG_FRESH_MS;
+        if (!listing.providerErrors.length) index.completeSize = listing.sessions.length;
         return index;
       },
       () => {
@@ -63,6 +72,16 @@ export class ProviderHistorySync {
         this.options.onFailure();
       },
     );
+    // A new connection can paint the recent directory while slow providers
+    // start. Never mix pages, serve partial results or delay the next poll.
+    if (
+      previous &&
+      previous.completeSize &&
+      previous.completeSize <= reconnectPageSize &&
+      now - previous.expires + CATALOG_FRESH_MS <= RECONNECT_CATALOG_MS
+    ) {
+      return previous.request;
+    }
     return request;
   }
 

@@ -968,6 +968,33 @@ test("automatic history pages a shared catalog without prompts, duplicates or ou
   expect(list).toHaveBeenCalledTimes(2);
 });
 
+test("the first reconnect page can use a recent complete catalog while refreshing in the background", async () => {
+  const { watcher, list, advanceStamp } = watchProviderHistory();
+  const first = await watcher.catalog();
+  await vi.advanceTimersByTimeAsync(20000);
+  advanceStamp();
+  const immediate = watcher.catalog(200);
+  const next = watcher.catalog();
+  expect(await immediate).toBe(first);
+  expect(await next).not.toBe(first);
+  expect(list).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(20000);
+  const paged = watcher.catalog(1);
+  expect(paged).toBe(watcher.catalog());
+  await vi.advanceTimersByTimeAsync(91000);
+  const expired = watcher.catalog(200);
+  expect(expired).toBe(watcher.catalog());
+  await expired;
+  watcher.invalidateCatalog();
+  list.mockResolvedValueOnce({
+    sessions: first.sessions,
+    providerErrors: [{ provider: "codex", message: "error" }],
+  });
+  await watcher.catalog();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(watcher.catalog(200)).toBe(watcher.catalog());
+});
+
 test("automatic history shares provider scans, waits for stable native handles and releases each reader", async () => {
   const { watcher, list, sync, advanceStamp } = watchProviderHistory();
   const first = watcher.watch(["one", "one", "archived"]);

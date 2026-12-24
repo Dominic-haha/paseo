@@ -75,6 +75,7 @@ export class ImportSessionsRequestError extends Error {
 }
 
 export interface ListImportableProviderSessionsInput {
+  initialCatalogRead?: boolean;
   request: FetchRecentProviderSessionsRequestMessage;
   agentManager: SessionStores &
     Pick<AgentManager, "listAgents" | "listImportableSessions" | "providerHistorySync">;
@@ -154,7 +155,7 @@ async function loadListing(
       : undefined;
   const offset = catalog ? (request.catalogOffset ?? 0) : 0;
   const listing = catalog
-    ? await catalog.catalog()
+    ? await catalog.catalog(input.initialCatalogRead && offset === 0 ? (request.limit ?? 20) : 0)
     : await agentManager.listImportableSessions({
         limit: listingLimit,
         ...(query ? { query, scanLimit: IMPORT_SESSION_SEARCH_SCAN_LIMIT } : {}),

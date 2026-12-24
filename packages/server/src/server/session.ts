@@ -8991,12 +8991,17 @@ export class Session {
     }
   }
 
+  private hasReadHistoryCatalog = false;
+
   private async handleFetchRecentProviderSessions(
     request: Extract<SessionInboundMessage, { type: "fetch_recent_provider_sessions_request" }>,
   ): Promise<void> {
     try {
+      const initialCatalogRead = !this.hasReadHistoryCatalog && request.catalogOffset === 0;
+      if (initialCatalogRead) this.hasReadHistoryCatalog = true;
       const result = await listImportableProviderSessions({
         request,
+        initialCatalogRead,
         agentManager: this.agentManager,
         agentStorage: this.agentStorage,
         providerSnapshotManager: this.providerSnapshotManager,

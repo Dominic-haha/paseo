@@ -253,6 +253,51 @@ describe("relay-transport control lifecycle", () => {
     ]);
   });
 
+  function startWaitingClient() {
+    vi.useFakeTimers();
+    const attachSocket = vi.fn(async () => {});
+    controllers.push(
+      startRelayTransport({
+        logger: createMockLogger() as unknown as pino.Logger,
+        attachSocket,
+        relayEndpoint: "relay.paseo.sh:443",
+        relayUseTls: true,
+        serverId: "srv_test",
+        createWebSocket: relay.createWebSocket,
+      }),
+    );
+    const control = relay.sockets[0];
+    control.open();
+    control.message(JSON.stringify({ type: "connected", connectionId: "waiting" }));
+    return { control, first: relay.sockets[1], attachSocket };
+  }
+
+  test("retries a stalled open once before the relay nudge, without replaying attached sockets", () => {
+    const { control, first, attachSocket } = startWaitingClient();
+    vi.advanceTimersByTime(3500);
+    expect(first.terminateCalls).toBe(1);
+    const retry = relay.sockets[2];
+    expect(retry.url).toBe(first.url);
+    vi.advanceTimersByTime(6500);
+    control.message(JSON.stringify({ type: "sync", connectionIds: ["waiting"] }));
+    expect(relay.sockets).toHaveLength(3);
+    retry.open();
+    expect(attachSocket).toHaveBeenCalledTimes(1);
+    retry.close(1006);
+    expect(relay.sockets).toHaveLength(3);
+  });
+
+  test("does not reconnect cancelled clients or loop on a failed handshake", () => {
+    const { control, first } = startWaitingClient();
+    first.close(1006);
+    relay.sockets[2].close(1006);
+    expect(relay.sockets).toHaveLength(3);
+    control.message(JSON.stringify({ type: "connected", connectionId: "other" }));
+    control.message(JSON.stringify({ type: "disconnected", connectionId: "other" }));
+    vi.advanceTimersByTime(4000);
+    expect(relay.sockets).toHaveLength(4);
+  });
+
   test("uses relayUseTls for control and data socket URLs", () => {
     const logger = createMockLogger();
     const controller = startRelayTransport({
