@@ -43,8 +43,20 @@ export async function requireIdleDesktop(configDir: string, sessionId: string): 
       // A session may close while the directory is being read.
     }
   }
-  const idle = z.object({ entrypoint: z.literal("claude-desktop"), status: z.literal("idle") });
-  if (matches.length !== 1 || !idle.safeParse(matches[0]).success) {
+  // Opening history on mobile can register an idle SDK process alongside
+  // Desktop. It is neither a desktop window nor evidence that one exists.
+  const idle = z
+    .array(
+      z.object({
+        entrypoint: z.enum(["claude-desktop", "sdk-cli"]),
+        status: z.literal("idle"),
+      }),
+    )
+    .safeParse(matches);
+  if (
+    !idle.success ||
+    idle.data.filter((row) => row.entrypoint === "claude-desktop").length !== 1
+  ) {
     throw new Error("请在电脑 Claude 中打开对应会话，等待当前任务完成后再发送。");
   }
 }

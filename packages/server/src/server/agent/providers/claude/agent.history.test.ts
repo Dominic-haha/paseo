@@ -175,13 +175,13 @@ console.log(JSON.stringify({ok:true,session_id:ok?args[2]:"session_different1234
       );
       const registry = join(dir, "sessions");
       await mkdir(registry);
-      const register = (status: string) =>
+      const register = (status: string, entrypoint = "claude-desktop", pid = process.pid) =>
         writeFile(
-          join(registry, process.pid + ".json"),
+          join(registry, pid + ".json"),
           JSON.stringify({
-            entrypoint: "claude-desktop",
+            entrypoint,
             status,
-            pid: process.pid,
+            pid,
             sessionId,
           }),
         );
@@ -213,7 +213,19 @@ console.log(JSON.stringify({ok:true,session_id:"${remote}"}));`,
         await expect(session.startTurn(text)).rejects.toThrow("打开对应会话");
         await register("busy");
         await expect(session.startTurn(text)).rejects.toThrow("等待当前任务完成");
+        await register("idle", "sdk-cli");
+        await expect(session.startTurn(text)).rejects.toThrow("打开对应会话");
         await register("idle");
+        for (const [status, entrypoint] of [
+          ["idle", "claude-desktop"],
+          ["idle", "cli"],
+          ["busy", "sdk-cli"],
+          ["unknown", "sdk-cli"],
+        ] as const) {
+          await register(status, entrypoint, process.ppid);
+          await expect(session.startTurn(text)).rejects.toThrow("等待当前任务完成");
+        }
+        await register("idle", "sdk-cli", process.ppid);
         const events = await collectSessionTurnEvents(session, text, {
           clientMessageId: "phone-1",
         });
