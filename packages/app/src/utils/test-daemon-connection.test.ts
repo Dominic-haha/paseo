@@ -129,13 +129,77 @@ describe("test-daemon-connection connectToDaemon", () => {
     },
   ])("adoptable $type probe clients use the app WebSocket factory", async (connection) => {
     const { connectToDaemon } = await import("./test-daemon-connection");
-    const { createAppWebSocketFactory } = await import("@/runtime/websocket-factory");
+    const sockets = await import("@/runtime/websocket-factory");
+    const dial = vi.fn(() => ({ readyState: 1, close: vi.fn(), send: vi.fn() }));
+    const factory = vi.spyOn(sockets, "createAppWebSocketFactory").mockReturnValue(dial);
     const result = await connectToDaemon(connection, { serverId: "srv_probe_test" }, probe.deps);
     try {
-      expect(result.client.config.webSocketFactory).toBe(createAppWebSocketFactory());
+      const headers = { test: "one" };
+      result.client.config.webSocketFactory!("wss://example.invalid", { headers });
+      expect(dial).toHaveBeenCalledExactlyOnceWith("wss://example.invalid", { headers });
     } finally {
+      factory.mockRestore();
       await result.client.close();
     }
+  });
+
+  it.each([0, 1])("only redials an unopened relay socket (state %s)", async (readyState) => {
+    const { connectToDaemon } = await import("./test-daemon-connection");
+    const sockets = await import("@/runtime/websocket-factory");
+    const factory = vi
+      .spyOn(sockets, "createAppWebSocketFactory")
+      .mockReturnValue(() => ({ readyState, close: vi.fn(), send: vi.fn() }));
+    const connect = vi
+      .spyOn(FakeDaemonClient.prototype, "connect")
+      .mockImplementationOnce(function (this: FakeDaemonClient) {
+        this.config.webSocketFactory!(this.config.url!);
+        return new Promise<void>(() => {});
+      });
+    vi.useFakeTimers();
+    try {
+      const pending = connectToDaemon(
+        {
+          id: "relay:test",
+          type: "relay",
+          relayEndpoint: "relay.paseo.sh:443",
+          daemonPublicKeyB64: "pubkey",
+        },
+        { serverId: "srv_probe_test", timeoutMs: 5000 },
+        probe.deps,
+      );
+      const outcome = pending.then(
+        (r) => r.client,
+        () => null,
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(probe.createdClients).toHaveLength(readyState === 0 ? 2 : 1);
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(probe.closedClients).toEqual([probe.createdClients[0]]);
+      if (readyState === 0) expect(await outcome).toBe(probe.createdClients[1]);
+      else expect(await outcome).toBeNull();
+    } finally {
+      connect.mockRestore();
+      factory.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry an explicit relay rejection", async () => {
+    const { connectToDaemon } = await import("./test-daemon-connection");
+    probe.failNextConnection(new Error("rejected"), null);
+    await expect(
+      connectToDaemon(
+        {
+          id: "relay:test",
+          type: "relay",
+          relayEndpoint: "relay.paseo.sh:443",
+          daemonPublicKeyB64: "pubkey",
+        },
+        { serverId: "srv_probe_test" },
+        probe.deps,
+      ),
+    ).rejects.toThrow("rejected");
+    expect(probe.createdClients).toHaveLength(1);
   });
 
   it("reuses the app clientId for direct connections", async () => {

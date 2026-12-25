@@ -8,6 +8,10 @@ import {
   type DaemonHelloRejection,
 } from "@getpaseo/client/internal/daemon-client";
 import type { DaemonClientConfig, DeviceKeyStore } from "@getpaseo/client/internal/daemon-client";
+import type {
+  WebSocketFactory,
+  WebSocketLike,
+} from "@getpaseo/client/internal/daemon-client-transport-types";
 import type { HostConnection } from "@/types/host-connection";
 import { createAppFrameCodecs } from "@/runtime/frame-codecs";
 import { createAppWebSocketFactory } from "@/runtime/websocket-factory";
@@ -299,11 +303,64 @@ export function connectAndProbe(
     "createClient"
   > = defaultDaemonConnectionDependencies,
 ): Promise<{ client: DaemonProbeClient; serverId: string; hostname: string | null }> {
-  const client = deps.createClient(config);
+  return runProbe(deps.createClient(config), timeoutMs);
+}
 
+class StalledRelay extends Error {}
+
+async function probeRelay(
+  config: DaemonClientConfig,
+  timeoutMs: number,
+  deps: Pick<DaemonConnectionDependencies<DaemonProbeClient>, "createClient">,
+) {
+  const factory = config.webSocketFactory;
+  if (!factory || config.invite || timeoutMs < 4500)
+    return connectAndProbe(config, timeoutMs, deps);
+  const deadline = performance.now() + timeoutMs;
+  // Only replace a WebSocket still in CONNECTING. An open connection can be
+  // waiting for authentication, a device prompt, or the server data socket.
+  const attempts = timeoutMs >= 9000 ? [2200, 2700] : [1900];
+  for (const delay of attempts) {
+    const budget = deadline - performance.now();
+    if (budget < delay + 1500) break;
+    let socket: WebSocketLike | undefined;
+    const dial: WebSocketFactory = (url, options) => {
+      socket = factory(url, options);
+      return socket;
+    };
+    dial.supportsDrain = factory.supportsDrain;
+    const client = deps.createClient({ ...config, webSocketFactory: dial });
+    try {
+      return await runProbe(client, budget, { delay, pending: () => socket?.readyState === 0 });
+    } catch (error) {
+      if (!(error instanceof StalledRelay)) throw error;
+    } finally {
+      socket = undefined;
+    }
+  }
+  return connectAndProbe(config, Math.max(1, deadline - performance.now()), deps);
+}
+
+function runProbe(
+  client: DaemonProbeClient,
+  timeoutMs: number,
+  retry?: { delay: number; pending: () => boolean },
+) {
   return new Promise<{ client: DaemonProbeClient; serverId: string; hostname: string | null }>(
     (resolve, reject) => {
+      let cancelled = false;
+      const check =
+        retry &&
+        setTimeout(() => {
+          if (!retry.pending()) return;
+          cancelled = true;
+          clearTimeout(timer);
+          reject(new StalledRelay());
+          void client.close().catch(() => undefined);
+        }, retry.delay);
       const timer = setTimeout(() => {
+        cancelled = true;
+        clearTimeout(check);
         void client.close().catch(() => undefined);
         reject(
           new DaemonConnectionTestError("Connection timed out", {
@@ -316,6 +373,8 @@ export function connectAndProbe(
       void client
         .connect()
         .then(() => {
+          if (cancelled) return;
+          clearTimeout(check);
           clearTimeout(timer);
           const serverInfo = client.getLastServerInfoMessage();
           if (!serverInfo) {
@@ -336,6 +395,8 @@ export function connectAndProbe(
           return;
         })
         .catch((error) => {
+          if (cancelled) return;
+          clearTimeout(check);
           clearTimeout(timer);
           const reason = normalizeNonEmptyString(
             error instanceof Error ? error.message : String(error),
@@ -401,7 +462,11 @@ export async function connectToDaemon(
   const config = await buildClientConfig(connection, options?.serverId, options, deps);
   let serverId = options?.serverId;
   config.logger = deps.createLogger(() => serverId);
-  const result = await connectAndProbe(config, resolveTimeout(connection, options), deps);
+  const timeout = resolveTimeout(connection, options);
+  const result =
+    connection.type === "relay"
+      ? await probeRelay(config, timeout, deps)
+      : await connectAndProbe(config, timeout, deps);
   serverId = result.serverId;
   return result;
 }
