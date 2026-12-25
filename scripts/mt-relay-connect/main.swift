@@ -102,18 +102,21 @@ let config = NSWorkspace.OpenConfiguration()
 config.createsNewApplicationInstance = false
 config.environment = ["CODEX_APP_SERVER_WS_URL": "ws+unix://localhost" + socket.path + ":/rpc"]
 NSWorkspace.shared.openApplication(at: desktop, configuration: config) { running, error in
-    guard error == nil, let running, running.bundleIdentifier == bundleID else {
-        stop("无法启动 ChatGPT。请直接从应用程序目录打开。")
-    }
-    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
-        if running.isTerminated {
-            timer.invalidate()
-            stopChild()
-            exit(0)
+    // Completion may run on a queue without a live run loop. Always monitor on main.
+    DispatchQueue.main.async {
+        guard error == nil, let running, running.bundleIdentifier == bundleID else {
+            stop("无法启动 ChatGPT。请直接从应用程序目录打开。")
         }
-        if !server.isRunning {
-            timer.invalidate()
-            stop("本机 Codex 服务已停止。请保存工作后重新打开 ChatGPT。")
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
+            if running.isTerminated || NSRunningApplication(processIdentifier: running.processIdentifier)?.bundleIdentifier != bundleID {
+                timer.invalidate()
+                stopChild()
+                exit(0)
+            }
+            if !server.isRunning {
+                timer.invalidate()
+                stop("本机 Codex 服务已停止。请保存工作后重新打开 ChatGPT。")
+            }
         }
     }
 }
