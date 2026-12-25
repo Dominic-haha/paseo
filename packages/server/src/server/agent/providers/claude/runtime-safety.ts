@@ -48,6 +48,10 @@ export class ClaudeRuntimeSafety {
     this.inventoryState = "retired";
   }
 
+  desktopHandoffComplete(): void {
+    if (this.inventoryState === "retired") this.reset();
+  }
+
   /** Called before a prompt is written to this process. */
   notePromptSent(): void {
     this.turnSeen = true;

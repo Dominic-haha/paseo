@@ -3042,7 +3042,7 @@ class ClaudeAgentSession implements AgentSession {
     await setImmediate();
     const sessionId = this.claudeSessionId;
     if (this.closed || !sessionId || !this.isRuntimeSafeToStop() || this.hasPendingWakeup()) return;
-    await this.retireQuery();
+    await this.retireQuery("desktop");
     if (this.closed || sessionId !== this.claudeSessionId) return;
     await openInbox({
       sessionId,
@@ -3062,7 +3062,7 @@ class ClaudeAgentSession implements AgentSession {
     if (!remote && this.query) {
       if (!this.isRuntimeSafeToStop() || this.hasPendingWakeup())
         throw new Error("Claude 仍在运行，请稍后发送。");
-      await this.retireQuery();
+      await this.retireQuery("desktop");
     }
     const configDir = claudeConfigDir(this.harnessEnvironment);
     if (remote) await requireIdleDesktop(configDir, sessionId);
@@ -4381,7 +4381,7 @@ class ClaudeAgentSession implements AgentSession {
     ]);
   }
 
-  private async retireQuery(): Promise<void> {
+  private async retireQuery(reason?: "desktop"): Promise<void> {
     const oldQuery = this.query;
     if (!oldQuery) return;
     const oldInput = this.input;
@@ -4406,12 +4406,23 @@ class ClaudeAgentSession implements AgentSession {
     // If we skip this, MCP children of the previous claude process can
     // survive as orphans when the session spawns a replacement query.
     if (retiredChild) {
-      await terminateWithTreeKill(retiredChild, {
+      const result = await terminateWithTreeKill(retiredChild, {
         gracefulTimeoutMs: 2_000,
         forceTimeoutMs: 2_000,
       }).catch(() => {
         /* process may already be dead */
       });
+      // A deliberate handoff leaves a history reader, not a crashed runtime.
+      // Keep the safety gate closed until the previous SDK process has exited.
+      if (
+        reason === "desktop" &&
+        !this.query &&
+        !this.childProcess &&
+        !this.closed &&
+        (result === "already-exited" || result === "terminated" || result === "killed")
+      ) {
+        this.runtimeSafety.desktopHandoffComplete();
+      }
     }
   }
 

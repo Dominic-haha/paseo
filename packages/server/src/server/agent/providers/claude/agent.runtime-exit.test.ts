@@ -12,6 +12,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import * as spawnUtils from "../../../../utils/spawn.js";
 import type { AgentStreamEvent } from "../../agent-sdk-types.js";
+import * as desktop from "./desktop-inbox.js";
 import { ClaudeAgentClient } from "./agent.js";
 import type { ClaudeQueryInput } from "./query.js";
 
@@ -56,13 +57,17 @@ function createQueryMock(events: unknown[], options: QueryMockOptions = {}): Que
   } as Query;
 }
 
-function createAcknowledgingQuery(prompt: ClaudeQueryInput["prompt"], events: unknown[]): Query {
+function createAcknowledgingQuery(
+  prompt: ClaudeQueryInput["prompt"],
+  events: unknown[],
+  options?: QueryMockOptions,
+): Query {
   if (typeof prompt === "string") throw new Error("Expected a streaming prompt");
   const submitted = prompt[Symbol.asyncIterator]().next();
-  const query = createQueryMock([
-    { ...(events[0] as object), claude_code_version: "2.1.310" },
-    ...events.slice(1),
-  ]);
+  const query = createQueryMock(
+    [{ ...(events[0] as object), claude_code_version: "2.1.310" }, ...events.slice(1)],
+    options,
+  );
   const nextEvent = query.next.bind(query);
   let acknowledged = false;
   query.next = async () => {
@@ -205,6 +210,38 @@ describe("Claude runtime exit", () => {
       const failure = events.find((event) => event.type === "turn_failed");
       expect(failure).toBeDefined();
       expect(failure && "error" in failure ? failure.error : "").toContain("background shells");
+    } finally {
+      await session.close();
+    }
+  });
+
+  test("allows idle history reload after a mobile turn hands the SDK session to desktop", async () => {
+    vi.stubEnv("MOODYTIGER_HISTORY_SYNC", "1");
+    vi.spyOn(desktop, "desktopInboxEnabled").mockReturnValue(true);
+    const open = vi.spyOn(desktop, "openInbox").mockResolvedValue({
+      path: "/test/inbox",
+      pid: 42,
+      ino: 1,
+      dev: 1,
+    });
+    const child = createChildProcessStub();
+    vi.spyOn(spawnUtils, "spawnProcess").mockReturnValue(child);
+    const client = new ClaudeAgentClient({
+      logger: createTestLogger(),
+      queryFactory: ({ options, prompt }) => {
+        options?.spawnClaudeCodeProcess?.(SPAWN_OPTIONS);
+        return createAcknowledgingQuery(prompt, COMPLETED_TURN_EVENTS, {
+          tail: new Promise<never>(() => undefined),
+        });
+      },
+      resolveBinary: async () => "/test/claude/bin",
+    });
+    const session = await client.createSession({ provider: "claude", cwd: process.cwd() });
+    try {
+      await session.run("first turn", { clientMessageId: "mobile-first-turn" });
+      await expect.poll(() => open.mock.calls.length).toBe(1);
+      expect(child.killSignals).toContain("SIGTERM");
+      expect(await session.canStopRuntime?.()).toBe(true);
     } finally {
       await session.close();
     }
