@@ -306,6 +306,35 @@ describe("desktop handoff", () => {
     expect(launch).toHaveBeenCalledTimes(1);
   });
 
+  test("waits for a newly launched desktop socket without relaunching or claiming an existing window", async () => {
+    const target = { path: "private", pid: 12, ino: 34, dev: 56 };
+    const starting = Object.assign(new Error("socket not created yet"), { code: "ENOENT" });
+    const lookup = vi
+      .fn(async () => target as typeof target | undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(starting);
+    const launch = vi.fn(async () => true);
+    const onOpened = vi.fn();
+    const input = {
+      sessionId,
+      cwd: "/example",
+      lookup,
+      launch,
+      onOpened,
+      signal: AbortSignal.timeout(4000),
+    };
+    expect(await waitForInbox(input)).toBe(target);
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(onOpened).toHaveBeenCalledExactlyOnceWith(target);
+    lookup.mockRejectedValueOnce(starting);
+    await expect(waitForInbox(input)).rejects.toBe(starting);
+    expect(launch).toHaveBeenCalledTimes(1);
+    lookup.mockResolvedValueOnce(undefined).mockRejectedValueOnce(starting);
+    launch.mockResolvedValueOnce(false);
+    await expect(waitForInbox(input)).rejects.toBe(starting);
+    expect(onOpened).toHaveBeenCalledTimes(1);
+  });
+
   test("does not direct a message to another session, a busy writer or an arbitrary socket", async () => {
     const dir = await createTempDir("mt-inbox-");
     const registry = join(dir, "sessions");

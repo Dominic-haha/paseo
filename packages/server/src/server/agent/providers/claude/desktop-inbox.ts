@@ -212,9 +212,27 @@ export async function waitForInbox(input: {
   const active = await lookup();
   if (active) return active;
   const opened = await launch(sessionId, cwd, signal);
-  for (let i = 0; i < (opened ? 48 : 4); i++) {
+  const attempts = opened ? 48 : 4;
+  let retries = 0;
+  for (let i = 0; i < attempts; i++) {
     await delay(250, undefined, { signal });
-    const next = await lookup();
+    // Claude Desktop can register a new PID before publishing its inbox. Only
+    // re-check readiness after our own successful launch. Never retry a send,
+    // infer ownership from a PID, or suppress a failure on an existing window.
+    let next: Inbox | undefined;
+    try {
+      next = await lookup();
+    } catch (error) {
+      signal.throwIfAborted();
+      const preparing =
+        error instanceof Error &&
+        (error.message === unavailable ||
+          error.message === busy ||
+          ("code" in error && error.code === "ENOENT"));
+      if (!opened || !preparing || retries >= 8 || i === attempts - 1) throw error;
+      retries++;
+      continue;
+    }
     if (next) {
       if (opened) await input.onOpened?.(next);
       return next;
