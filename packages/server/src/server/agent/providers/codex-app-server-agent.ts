@@ -102,7 +102,12 @@ import {
   probeExecutable,
 } from "../../../executable-resolution/executable-resolution.js";
 import { createPathEquivalenceMatcher, normalizePathForIdentity } from "../../../utils/path.js";
-import { followQueuedTurn, queueDesktopTurn, writerConflict } from "./codex/desktop-queue.js";
+import {
+  followQueuedTurn,
+  queueDesktopTurn,
+  watchDesktopRollout,
+  writerConflict,
+} from "./codex/desktop-queue.js";
 import { spawnProcess, type SpawnProcessOptions } from "../../../utils/spawn.js";
 import { extractCodexTerminalSessionId, nonEmptyString } from "./tool-call-mapper-utils.js";
 import {
@@ -5384,20 +5389,35 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.emitEvent({ type: "turn_started", provider: CODEX_PROVIDER });
     const current = () =>
       this.queuedTurn === controller && this.activeForegroundTurnId === turnId && !this.closed;
-    void followQueuedTurn(client, threadId, clientId, controller.signal)
-      .then(async (turn) => {
-        for (const raw of turn.items) {
-          const entries = await threadItemToTimelineEntries(raw, { cwd: this.config.cwd });
-          for (const item of entries) {
-            if (!current()) return;
-            if (item.type === "user_message")
-              this.rememberCodexUserMessageTurn(item.messageId, turn.id);
-            this.emitEvent({ type: "timeline", provider: CODEX_PROVIDER, item });
-          }
+    const tracking = watchDesktopRollout(client, threadId, this.codexHome, controller.signal).catch(
+      () => undefined,
+    );
+    const track = async () => {
+      const watcher = await tracking;
+      try {
+        await followQueuedTurn(client, threadId, clientId, controller.signal, {
+          wait: watcher?.wait,
+          publish: async (raw, nativeTurnId) => {
+            const entries = await threadItemToTimelineEntries(raw, { cwd: this.config.cwd });
+            for (const item of entries) {
+              if (!current()) return;
+              if (item.type === "user_message")
+                this.rememberCodexUserMessageTurn(item.messageId, nativeTurnId);
+              this.emitEvent({ type: "timeline", provider: CODEX_PROVIDER, item });
+            }
+          },
+        });
+      } finally {
+        watcher?.close();
+      }
+    };
+    void track()
+      .then(() => {
+        if (current()) {
+          this.emitEvent({ type: "turn_completed", provider: CODEX_PROVIDER });
+          this.clearForegroundTurn();
         }
-        if (!current()) return;
-        this.emitEvent({ type: "turn_completed", provider: CODEX_PROVIDER });
-        return this.clearForegroundTurn();
+        return turnId;
       })
       .catch((error: unknown) => {
         if (!current()) return;

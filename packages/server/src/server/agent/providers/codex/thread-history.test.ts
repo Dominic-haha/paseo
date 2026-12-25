@@ -1,6 +1,14 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { followQueuedTurn, queueDesktopTurn, writerConflict } from "./desktop-queue.js";
+import { mkdir, writeFile, appendFile } from "node:fs/promises";
+import { createTempDir, removeTempDir } from "../../../../test-utils/temp-dir.js";
+import { join } from "node:path";
+import {
+  followQueuedTurn,
+  queueDesktopTurn,
+  watchDesktopRollout,
+  writerConflict,
+} from "./desktop-queue.js";
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentSession, AgentStreamEvent } from "../../agent-sdk-types.js";
 import { CodexAppServerAgentClient } from "../codex-app-server-agent.js";
@@ -282,6 +290,78 @@ describe("Codex desktop writer", () => {
     await vi.advanceTimersByTimeAsync(1200);
     expect(await result).toEqual(turn);
     expect(request).toHaveBeenCalledTimes(3);
+  });
+  test("wakes on local rollout writes and stops waiting when canceled", async () => {
+    const home = await createTempDir("codex-queue-");
+    const controller = new AbortController();
+    try {
+      const dir = join(home, "sessions", "2026", "01", "01");
+      await mkdir(dir, { recursive: true });
+      const file = join(dir, `rollout-start-${thread}.jsonl`);
+      await writeFile(file, "");
+      const request = vi.fn().mockResolvedValue({ thread: { id: thread, path: file } });
+      expect(
+        await watchDesktopRollout({ request }, thread, join(home, "other"), controller.signal),
+      ).toBeUndefined();
+      const tracking = await watchDesktopRollout({ request }, thread, home, controller.signal);
+      if (!tracking) throw new Error("rollout not watched");
+      const wake = tracking.wait(30000);
+      await appendFile(file, "{}\n");
+      await wake;
+      const pending = tracking.wait(30000);
+      controller.abort();
+      await expect(pending).rejects.toThrow();
+      tracking.close();
+    } finally {
+      controller.abort();
+      await removeTempDir(home);
+    }
+  });
+  test("sends finished messages before the desktop turn ends, once and in order", async () => {
+    const user = { ...prompt, id: "u", completedAtMs: 1 };
+    const first = { type: "agentMessage", id: "a", text: "first", completedAtMs: 2 };
+    const final = { type: "agentMessage", id: "b", text: "done", completedAtMs: 3 };
+    const partial = {
+      ...turn,
+      status: "interrupted",
+      completedAt: null,
+      items: [user, first, { ...final, completedAtMs: null }],
+    };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [partial] })
+      .mockResolvedValueOnce({ data: [partial] })
+      .mockResolvedValueOnce({ data: [{ ...turn, items: [user, first, final] }] });
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await followQueuedTurn({ request }, thread, "mobile", new AbortController().signal, {
+      publish,
+      wait: async () => {
+        expect(publish.mock.calls).toEqual([
+          [user, "native"],
+          [first, "native"],
+        ]);
+      },
+    });
+    expect(publish.mock.calls).toEqual([
+      [user, "native"],
+      [first, "native"],
+      [final, "native"],
+    ]);
+  });
+  test("never continues publishing a changed desktop message sequence", async () => {
+    const user = { ...prompt, id: "u", completedAtMs: 1 };
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ data: [{ ...turn, status: "inProgress", items: [user] }] })
+      .mockResolvedValueOnce({ data: [{ ...turn, items: [{ ...user, id: "other" }] }] });
+    const publish = vi.fn().mockResolvedValue(undefined);
+    await expect(
+      followQueuedTurn({ request }, thread, "mobile", new AbortController().signal, {
+        publish,
+        wait: async () => {},
+      }),
+    ).rejects.toThrow(/未确认/);
+    expect(publish).toHaveBeenCalledTimes(1);
   });
   test("ambiguous queue echoes never claim another turn or re-submit", async () => {
     const request = vi.fn().mockResolvedValue({ data: [turn, { ...turn, id: "duplicate" }] });
