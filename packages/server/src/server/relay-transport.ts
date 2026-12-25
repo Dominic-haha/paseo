@@ -52,6 +52,11 @@ const CONTROL_READY_TIMEOUT_MS = 8_000;
 // Two bounded probes leave time for a final connection before the relay resets.
 // Retry only pre-attach failures, never an established data stream.
 const DATA_OPEN_MS = [3000, 3500, 8000] as const;
+// Mobile startup probes last 5s. When the same relay has recently responded
+// quickly, leave room for two sequential retries within that window. Keep a
+// full final attempt for slow paths and for clients with longer deadlines.
+const FAST_DATA_OPEN_MS = [1200, 1800, 9500] as const;
+const FAST_OPEN_THRESHOLD_MS = 500;
 const RELAY_WEBSOCKET_OPTIONS = {
   handshakeTimeout: 10_000,
   perMessageDeflate: false,
@@ -119,6 +124,13 @@ export function startRelayTransport({
   const relayLogger = logger.child({ module: "relay-transport" });
 
   let stopped = false;
+  let fastRelayUntil = 0;
+  function observeOpen(startedAt: number) {
+    const now = Date.now();
+    const elapsed = now - startedAt;
+    fastRelayUntil = elapsed >= 0 && elapsed <= FAST_OPEN_THRESHOLD_MS ? now + 60_000 : 0;
+    return elapsed;
+  }
   let controlWs: RelayWebSocketLike | null = null;
   let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempt = 0;
@@ -170,6 +182,7 @@ export function startRelayTransport({
       serverId,
       role: "server",
     });
+    const startedAt = Date.now();
     const socket = createWebSocket(url);
     controlWs = socket;
     let controlConnected = false;
@@ -198,6 +211,7 @@ export function startRelayTransport({
     socket.on("open", () => {
       if (controlWs !== socket) return;
 
+      observeOpen(startedAt);
       controlLastSeenAt = Date.now();
       if (controlKeepaliveInterval) {
         clearInterval(controlKeepaliveInterval);
@@ -364,11 +378,13 @@ export function startRelayTransport({
       role: "server",
       connectionId,
     });
+    const startedAt = Date.now();
     const socket = createWebSocket(url);
     dataSockets.set(connectionId, socket);
 
     let attached = false;
     const openingControl = controlWs;
+    const budgets = startedAt < fastRelayUntil ? FAST_DATA_OPEN_MS : DATA_OPEN_MS;
     const openTimeout = setTimeout(() => {
       if (stopped) return;
       if (dataSockets.get(connectionId) !== socket || socket.readyState !== WebSocket.CONNECTING)
@@ -379,12 +395,15 @@ export function startRelayTransport({
       } catch {
         // ignore
       }
-    }, DATA_OPEN_MS[attempt]);
+    }, budgets[attempt]);
 
     socket.on("open", () => {
       clearTimeout(openTimeout);
       if (stopped || dataSockets.get(connectionId) !== socket) return;
-      relayLogger.info({ connectionId }, "relay_data_connected");
+      relayLogger.info(
+        { connectionId, attempt, openMs: observeOpen(startedAt) },
+        "relay_data_connected",
+      );
       if (attached) return;
       attached = true;
       const externalMetadata: ExternalSocketMetadata = {

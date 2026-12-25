@@ -276,7 +276,7 @@ describe("relay-transport control lifecycle", () => {
     ]);
   });
 
-  function startWaitingClient() {
+  function startWaitingClient(controlMs = 0) {
     vi.useFakeTimers();
     const attachSocket = vi.fn(async () => {});
     controllers.push(
@@ -290,13 +290,44 @@ describe("relay-transport control lifecycle", () => {
       }),
     );
     const control = relay.sockets[0];
+    vi.advanceTimersByTime(controlMs);
     control.open();
     control.message(JSON.stringify({ type: "connected", connectionId: "waiting" }));
     return { control, first: relay.sockets[1], attachSocket };
   }
 
+  test("fits two stalled opens inside the mobile startup window after a fast control handshake", () => {
+    const { first, attachSocket } = startWaitingClient(200);
+    vi.advanceTimersByTime(1199);
+    expect(first.terminateCalls).toBe(0);
+    vi.advanceTimersByTime(1);
+    expect(first.terminateCalls).toBe(1);
+    vi.advanceTimersByTime(1800);
+    expect(relay.sockets).toHaveLength(4);
+    const final = relay.sockets[3];
+    vi.advanceTimersByTime(9000);
+    expect(final.terminateCalls).toBe(0);
+    final.open();
+    expect(attachSocket).toHaveBeenCalledTimes(1);
+  });
+
+  test("forgets a fast sample after a slow open or a long pause", () => {
+    const { control, first } = startWaitingClient(100);
+    vi.advanceTimersByTime(800);
+    first.open();
+    control.message(JSON.stringify({ type: "connected", connectionId: "slow" }));
+    vi.advanceTimersByTime(2000);
+    expect(relay.sockets[2].terminateCalls).toBe(0);
+    control.message(JSON.stringify({ type: "connected", connectionId: "quick" }));
+    relay.sockets[3].open();
+    vi.setSystemTime(Date.now() + 61000);
+    control.message(JSON.stringify({ type: "connected", connectionId: "late" }));
+    vi.advanceTimersByTime(2000);
+    expect(relay.sockets[4].terminateCalls).toBe(0);
+  });
+
   test("recovers two stalled opens before the relay nudge, without replaying attached sockets", () => {
-    const { control, first, attachSocket } = startWaitingClient();
+    const { control, first, attachSocket } = startWaitingClient(900);
     vi.advanceTimersByTime(3000);
     expect(first.terminateCalls).toBe(1);
     const retry = relay.sockets[2];
