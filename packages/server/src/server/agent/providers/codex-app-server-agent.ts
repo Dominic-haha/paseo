@@ -5381,7 +5381,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     text: string,
     clientId: string,
   ) {
-    await queueDesktopTurn(client, threadId, text, clientId);
+    await queueDesktopTurn(client, threadId, text, clientId, {
+      home: this.codexHome,
+      cwd: this.config.cwd,
+    });
     const turnId = this.createTurnId();
     const controller = new AbortController();
     this.queuedTurn = controller;

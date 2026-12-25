@@ -1,8 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 
-import { mkdir, writeFile, appendFile } from "node:fs/promises";
+import { chmod, mkdir, writeFile, appendFile } from "node:fs/promises";
 import { createTempDir, removeTempDir } from "../../../../test-utils/temp-dir.js";
 import { join } from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { WebSocketServer, type WebSocket } from "ws";
 import {
   followQueuedTurn,
   queueDesktopTurn,
@@ -291,6 +294,73 @@ describe("Codex desktop writer", () => {
     expect(await result).toEqual(turn);
     expect(request).toHaveBeenCalledTimes(3);
   });
+  test.skipIf(process.platform !== "darwin")(
+    "routes only to an exact, local loaded owner and never retries an uncertain submission",
+    async () => {
+      const home = await createTempDir("mt-");
+      const dir = join(home, "mt-relay");
+      const file = join(dir, "desktop.sock");
+      const server = createServer();
+      const wss = new WebSocketServer({ server });
+      let loaded: string[] = [];
+      let count = 0;
+      let cwd = home;
+      const fallback = vi
+        .fn()
+        .mockResolvedValue({ queuedSubmission: { id: "queued", clientUserMessageId: "mobile" } });
+      function accept(socket: WebSocket) {
+        socket.on("message", (raw) => {
+          const { id, method, params } = JSON.parse(raw.toString());
+          if (method === "initialized") return;
+          let result: unknown;
+          if (method === "initialize") result = { codexHome: home };
+          if (method === "thread/loaded/list") result = { data: loaded };
+          if (method === "thread/read") result = { thread: { cwd, id: thread } };
+          if (method === "thread/queue/add") {
+            count++;
+            if (count === 2) {
+              socket.close();
+              return;
+            }
+            result = {
+              queuedSubmission: { id: "one", clientUserMessageId: params.clientUserMessageId },
+            };
+          }
+          socket.send(JSON.stringify({ id, result }));
+        });
+      }
+      wss.on("connection", accept);
+      try {
+        await mkdir(dir, { mode: 0o700 });
+        server.listen(file);
+        await once(server, "listening");
+        await chmod(file, 0o600);
+        const post = () =>
+          queueDesktopTurn({ request: fallback }, thread, "hello", "mobile", { home, cwd: home });
+        await post();
+        loaded = [thread];
+        cwd = dir;
+        await post();
+        cwd = home;
+        await chmod(dir, 0o755);
+        await post();
+        expect(fallback).toHaveBeenCalledTimes(3);
+        expect(count).toBe(0);
+        await chmod(dir, 0o700);
+        await post();
+        expect(count).toBe(1);
+        await expect(post()).rejects.toThrow(/未确认/);
+        expect(count).toBe(2);
+        expect(fallback).toHaveBeenCalledTimes(3);
+      } finally {
+        for (const socket of wss.clients) socket.terminate();
+        wss.close();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await removeTempDir(home);
+      }
+    },
+  );
+
   test("wakes on local rollout writes and stops waiting when canceled", async () => {
     const home = await createTempDir("codex-queue-");
     const controller = new AbortController();

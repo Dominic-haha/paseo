@@ -3,6 +3,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { withTimeout } from "../../../../utils/promise-timeout.js";
+import { sharedDesktopWriter } from "./shared-desktop.js";
 import type { CodexThreadHistoryClient } from "./thread-history.js";
 
 const receipt = z.object({
@@ -32,18 +33,25 @@ export async function queueDesktopTurn(
   threadId: string,
   text: string,
   clientUserMessageId: string,
+  local?: { home: string; cwd: string },
 ) {
   // Use the existing writer's permissions and model. A lost receipt must
   // never cause a second submission through turn/start.
-  const response = await client
-    .request("thread/queue/add", {
+  // Fall back only BEFORE submitting. The owner wakes its own queue immediately;
+  // another app-server can only persist the same request for the next poll.
+  const writer = local ? await sharedDesktopWriter(local.home, local.cwd, threadId) : undefined;
+  let response: unknown;
+  try {
+    response = await (writer ?? client).request("thread/queue/add", {
       threadId,
       input: [{ type: "text", text }],
       clientUserMessageId,
-    })
-    .catch((error: unknown) => {
-      throw new Error(uncertain, { cause: error });
     });
+  } catch (error) {
+    throw new Error(uncertain, { cause: error });
+  } finally {
+    writer?.close();
+  }
   const parsed = receipt.safeParse(response);
   if (!parsed.success || parsed.data.queuedSubmission.clientUserMessageId !== clientUserMessageId)
     throw new Error(uncertain);
