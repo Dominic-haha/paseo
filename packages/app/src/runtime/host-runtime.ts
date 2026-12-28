@@ -1113,6 +1113,21 @@ export class HostRuntimeController {
     this.activeClient?.ensureConnected(options);
   }
 
+  networkChanged(): void {
+    if (!this.started || this.hostUpdateInFlight) return;
+    this.resetInactiveOnlineProbeBackoff();
+    this.clearActiveRttSamples();
+    this.resetSwitchCandidate();
+    const active = this.snapshot.activeConnectionId;
+    if (active && !this.refusedConnectionIds.has(active)) {
+      this.activeClient?.ensureConnected({ verify: true, networkChanged: true });
+    }
+    // Do not wait for a previous network's offline backoff. Keep auth refusals
+    // and any existing probe owner intact, including during initial pairing.
+    this.connectionLastProbedAt.clear();
+    if (this.snapshot.connectionStatus !== "online") void this.runProbeCycleNow();
+  }
+
   async reconnectVia(originServerId: string): Promise<void> {
     const routes = this.host.connections.filter(
       (connection) =>
@@ -3567,6 +3582,10 @@ export class HostRuntimeStore {
       }
     }
     return earliestServerId;
+  }
+
+  networkChanged(): void {
+    for (const controller of this.controllers.values()) controller.networkChanged();
   }
 
   ensureConnectedAll(options?: { verify?: boolean }): void {

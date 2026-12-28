@@ -1622,6 +1622,8 @@ const LIVENESS_HEARTBEAT_TIMEOUT_MS = 15_000;
 // Window of each check after the app returns to the foreground. A socket that silently died
 // while the app was suspended stays OPEN and accepts sends, so only inbound frames prove it.
 const FOREGROUND_LIVENESS_TIMEOUT_MS = 5_000;
+// A confirmed network change can strand a Wi-Fi socket without a close event.
+const HANDOFF_LIVENESS_TIMEOUT_MS = 1_500;
 // A foreground window whose timer fires this much later than scheduled (wall clock) spanned
 // another suspension or a blocked JS thread, so its silence is no evidence either way.
 const SUSPENDED_WINDOW_SLACK_MS = 2_000;
@@ -1840,7 +1842,7 @@ interface PongWaiter {
 // tick shares (dedupes onto) it. A "heartbeat" probe runs the regular cadence. A
 // "foreground" probe belongs to the verification cycle that ensureConnected({ verify })
 // runs after the app resumes: short window, immediate second check, reconnect at once.
-type PingProbeRole = "latency" | "heartbeat" | "foreground";
+type PingProbeRole = "latency" | "heartbeat" | "foreground" | "handoff";
 
 // COMPAT(providerUsageList): added in v0.1.98, remove after 2027-03-26.
 export function supportsUsageReports(features: ServerInfoStatusPayload["features"]): boolean {
@@ -2380,7 +2382,7 @@ export class DaemonClientCore {
     this.terminalStreams.clearSlots();
   }
 
-  ensureConnected(options?: { verify?: boolean }): void {
+  ensureConnected(options?: { verify?: boolean; networkChanged?: boolean }): void {
     if (this.connectionState.status === "disposed") {
       return;
     }
@@ -2388,7 +2390,7 @@ export class DaemonClientCore {
       this.shouldReconnect = true;
     }
     if (this.connectionState.status === "connected") {
-      if (options?.verify) this.verifyConnectionOnForeground();
+      if (options?.verify) this.verifyConnectionOnForeground(options.networkChanged);
       return;
     }
     if (options?.verify) this.reconnectAttempt = 0;
@@ -3278,7 +3280,7 @@ export class DaemonClientCore {
       const error = new PingTimeoutError(timeoutMs);
       probe.reject(error);
       if (
-        probe.role === "foreground" &&
+        (probe.role === "foreground" || probe.role === "handoff") &&
         Date.now() - probe.startedAtWallMs > timeoutMs + SUSPENDED_WINDOW_SLACK_MS
       ) {
         // The app was suspended again inside this window. Discard it, any frame it saw and
@@ -3357,8 +3359,13 @@ export class DaemonClientCore {
    * dropped without a miss. Latency measurements wait for the next pong, so replacing the
    * probe they joined does not fail them.
    */
-  private verifyConnectionOnForeground(): void {
+  private verifyConnectionOnForeground(networkChanged = false): void {
     // A cycle already running keeps its deadline and its window count.
+    if (this.pingProbe?.role === "handoff") return;
+    if (networkChanged && this.pingProbe) {
+      // The pending ping used the old path. Latency waiters still see the next pong.
+      this.rejectPingProbe(new Error("Network path changed"));
+    }
     if (this.pingProbe?.role === "foreground") return;
     if (this.pingProbe?.role === "heartbeat") {
       this.rejectPingProbe(new Error("Heartbeat superseded by foreground check"));
@@ -3367,18 +3374,17 @@ export class DaemonClientCore {
     // for this check; a latency probe never reads this flag for itself.
     if (this.pingProbe) this.pingProbe.receivedActivity = false;
     this.consecutiveLivenessFailures = 0;
-    this.tickLivenessHeartbeat("foreground");
+    this.tickLivenessHeartbeat(networkChanged ? "handoff" : "foreground");
   }
 
-  private tickLivenessHeartbeat(check: "heartbeat" | "foreground" = "heartbeat"): void {
+  private tickLivenessHeartbeat(check: "heartbeat" | "foreground" | "handoff" = "heartbeat"): void {
     this.stopLivenessHeartbeat();
     const transport = this.transport;
     if (this.connectionState.status !== "connected" || !transport) return;
-    const probe = this.ensurePingProbe({
-      timeoutMs:
-        check === "foreground" ? FOREGROUND_LIVENESS_TIMEOUT_MS : LIVENESS_HEARTBEAT_TIMEOUT_MS,
-      role: check,
-    });
+    let timeoutMs = LIVENESS_HEARTBEAT_TIMEOUT_MS;
+    if (check === "handoff") timeoutMs = HANDOFF_LIVENESS_TIMEOUT_MS;
+    if (check === "foreground") timeoutMs = FOREGROUND_LIVENESS_TIMEOUT_MS;
+    const probe = this.ensurePingProbe({ timeoutMs, role: check });
     void probe.promise
       .then(
         (rttMs) => {
@@ -3390,10 +3396,10 @@ export class DaemonClientCore {
       .then((alive) => {
         // A replaced transport, or a probe that superseded this one, owns the next step.
         if (this.transport !== transport || this.pingProbe) return;
-        if (!alive && check === "foreground") {
+        if (!alive && check !== "heartbeat") {
           // Zero inbound frames in a foreground window: check again now. The second silent
           // window reaches the threshold inside recordLivenessFailure.
-          this.tickLivenessHeartbeat("foreground");
+          this.tickLivenessHeartbeat(check);
           return;
         }
         this.scheduleNextLivenessHeartbeat();
@@ -10016,7 +10022,7 @@ export class DaemonClientCore {
       event: "LIVENESS_TIMEOUT",
       reasonCode: "liveness_timeout",
       // The foreground cycle already waited two windows; the user is looking at the app.
-      immediate: role === "foreground",
+      immediate: role === "foreground" || role === "handoff",
     });
   }
 

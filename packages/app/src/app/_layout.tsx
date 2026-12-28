@@ -1,4 +1,4 @@
-import { useBackgroundSync } from "@/hooks/background-sync";
+import { observeNetworkChanges, useBackgroundSync } from "@/hooks/background-sync";
 import { useNativeChatSync } from "@/hooks/use-native-chats";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
@@ -303,7 +303,12 @@ async function shouldStartBuiltInDaemon(): Promise<boolean> {
 function HostRuntimeBootstrapProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const store = getHostRuntimeStore();
-    return bindHostRuntimeAppState(store, AppState);
+    const unbind = bindHostRuntimeAppState(store, AppState);
+    const stopWatching = observeNetworkChanges(() => store.networkChanged());
+    return () => {
+      stopWatching?.();
+      unbind();
+    };
   }, []);
 
   const [isWaitingForHost, setIsWaitingForHost] = useState(true);

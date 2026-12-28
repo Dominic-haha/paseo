@@ -6,7 +6,7 @@ import { isNative } from "@/constants/platform";
 
 interface BackgroundSync {
   setEnabled(enabled: boolean): Promise<void>;
-  addListener(event: "onSyncTick", callback: () => void): { remove(): void };
+  addListener(event: "onSyncTick" | "onNetworkChange", callback: () => void): { remove(): void };
 }
 
 const native =
@@ -50,4 +50,10 @@ export function useBackgroundSync(paired: boolean, online: boolean) {
 export function observeBackgroundSync(refresh: () => void) {
   // Android pauses React Native timers when the activity stops.
   return native?.addListener("onSyncTick", refresh);
+}
+
+export function observeNetworkChanges(verify: () => void) {
+  if (!native) return;
+  const subscription = native.addListener("onNetworkChange", verify);
+  return () => subscription.remove();
 }

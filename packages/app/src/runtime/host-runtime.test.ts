@@ -1554,6 +1554,27 @@ describe("HostRuntimeController", () => {
     });
   });
 
+  it("verifies the existing route and rechecks alternatives after changing networks", async () => {
+    useHostRuntimeClock();
+    const clients: FakeDaemonClient[] = [];
+    const controller = new HostRuntimeController({
+      host: makeHost({ preferredConnectionId: "direct:lan:6767" }),
+      deps: makeDeps({ "direct:lan:6767": 10, "relay:relay.paseo.sh:443": 50 }, clients),
+    });
+    await controller.start({ autoProbe: false });
+    const active = controller.getSnapshot().client as unknown as FakeDaemonClient;
+    const verify = vi.spyOn(active, "ensureConnected");
+    const count = clients.length;
+    controller.networkChanged();
+    expect(verify).toHaveBeenCalledWith({ verify: true, networkChanged: true });
+    await controller.runProbeCycleNow();
+    expect(clients.length).toBeGreaterThan(count);
+    expect(controller.getSnapshot().client).toBe(active);
+    await controller.stop();
+    controller.networkChanged();
+    expect(verify).toHaveBeenCalledTimes(1);
+  });
+
   it("backs off inactive connection probes while a host is online", async () => {
     useHostRuntimeClock();
     const host = makeHost({ preferredConnectionId: "direct:lan:6767" });

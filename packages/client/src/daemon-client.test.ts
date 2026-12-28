@@ -3432,6 +3432,46 @@ function connectThroughReplacements(
   return { client, attempts: () => attempts };
 }
 
+test("changing networks replaces a silent foreground check without waiting for its old timer", async () => {
+  useHeartbeatClock();
+  const first = new FakeDaemon();
+  const second = new FakeDaemon();
+  const { client, attempts } = connectThroughReplacements("wifi-to-cellular", [first, second]);
+  const connection = client.connect();
+  first.openConnection();
+  await connection;
+  first.daemonGoesSilent();
+  client.ensureConnected({ verify: true });
+  await vi.advanceTimersByTimeAsync(250);
+  client.ensureConnected({ verify: true, networkChanged: true });
+  await vi.advanceTimersByTimeAsync(1_600);
+  client.ensureConnected({ verify: true, networkChanged: true });
+  client.ensureConnected({ verify: true });
+  await vi.advanceTimersByTimeAsync(1_399);
+  expect(first.pingTimestamps()).toEqual(["0s", "0.25s", "1.75s"]);
+  expect(attempts()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(attempts()).toBe(2);
+  second.openConnection();
+  expect(client.getConnectionState().status).toBe("connected");
+});
+
+test("changing networks preserves a slow live socket and its latency waiters", async () => {
+  useHeartbeatClock();
+  const first = new FakeDaemon();
+  const { client, attempts } = connectThroughReplacements("live-cellular", [first]);
+  const connection = client.connect();
+  first.openConnection();
+  await connection;
+  first.daemonAnswersPingsAfter("2s");
+  const measurement = client.measureLatency();
+  client.ensureConnected({ verify: true, networkChanged: true });
+  await vi.advanceTimersByTimeAsync(4_000);
+  await expect(measurement).resolves.toBeGreaterThan(0);
+  expect(attempts()).toBe(1);
+  expect(first.closesFromClient()).toEqual([]);
+});
+
 test("foreground supersedes a heartbeat that straddled the suspension without counting a miss", async () => {
   useHeartbeatClock();
   const first = new FakeDaemon();
