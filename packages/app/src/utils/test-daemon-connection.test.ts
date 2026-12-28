@@ -184,6 +184,56 @@ describe("test-daemon-connection connectToDaemon", () => {
     }
   });
 
+  it.each([0, 1])(
+    "only extends the mobile startup deadline for an open replacement (state %s)",
+    async (readyState) => {
+      const { connectToDaemon } = await import("./test-daemon-connection");
+      const sockets = await import("@/runtime/websocket-factory");
+      let attempts = 0;
+      const factory = vi
+        .spyOn(sockets, "createAppWebSocketFactory")
+        .mockReturnValue(() => ({
+          readyState: attempts++ === 0 ? 0 : readyState,
+          close: vi.fn(),
+          send: vi.fn(),
+        }));
+      const connect = vi
+        .spyOn(FakeDaemonClient.prototype, "connect")
+        .mockImplementation(function (this: FakeDaemonClient) {
+          this.config.webSocketFactory!(this.config.url!);
+          return new Promise<void>(() => {});
+        });
+      vi.useFakeTimers();
+      try {
+        const pending = connectToDaemon(
+          {
+            id: "relay:test",
+            type: "relay",
+            relayEndpoint: "relay.paseo.sh:443",
+            daemonPublicKeyB64: "pubkey",
+          },
+          { serverId: "srv_probe_test", timeoutMs: 5000, mobileRelayStartup: true },
+          probe.deps,
+        );
+        const outcome = pending.then(
+          (r) => r.client,
+          () => null,
+        );
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(probe.createdClients).toHaveLength(2);
+        await vi.advanceTimersByTimeAsync(3100);
+        expect(probe.closedClients).toHaveLength(readyState === 1 ? 1 : 2);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(await outcome).toBeNull();
+        expect(probe.closedClients).toEqual(probe.createdClients);
+      } finally {
+        connect.mockRestore();
+        factory.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("does not retry an explicit relay rejection", async () => {
     const { connectToDaemon } = await import("./test-daemon-connection");
     probe.failNextConnection(new Error("rejected"), null);

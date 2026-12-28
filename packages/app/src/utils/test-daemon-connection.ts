@@ -312,6 +312,7 @@ async function probeRelay(
   config: DaemonClientConfig,
   timeoutMs: number,
   deps: Pick<DaemonConnectionDependencies<DaemonProbeClient>, "createClient">,
+  mobileRelayStartup = false,
 ) {
   const factory = config.webSocketFactory;
   if (!factory || config.invite || timeoutMs < 4500)
@@ -320,9 +321,11 @@ async function probeRelay(
   // Only replace a WebSocket still in CONNECTING. An open connection can be
   // waiting for authentication, a device prompt, or the server data socket.
   const attempts = timeoutMs >= 9000 ? [2200, 2700] : [1900];
-  for (const delay of attempts) {
-    const budget = deadline - performance.now();
-    if (budget < delay + 1500) break;
+  for (let attempt = 0; ; attempt++) {
+    const budget = Math.max(1, deadline - performance.now());
+    const delay = attempts[attempt];
+    const finalAttempt = delay === undefined || budget < delay + 1500;
+    if (finalAttempt && !mobileRelayStartup) return connectAndProbe(config, budget, deps);
     let socket: WebSocketLike | undefined;
     const dial: WebSocketFactory = (url, options) => {
       socket = factory(url, options);
@@ -331,20 +334,25 @@ async function probeRelay(
     dial.supportsDrain = factory.supportsDrain;
     const client = deps.createClient({ ...config, webSocketFactory: dial });
     try {
-      return await runProbe(client, budget, { delay, pending: () => socket?.readyState === 0 });
+      return await runProbe(
+        client,
+        budget,
+        finalAttempt ? undefined : { delay, pending: () => socket?.readyState === 0 },
+        mobileRelayStartup ? () => socket?.readyState === 1 : undefined,
+      );
     } catch (error) {
       if (!(error instanceof StalledRelay)) throw error;
     } finally {
       socket = undefined;
     }
   }
-  return connectAndProbe(config, Math.max(1, deadline - performance.now()), deps);
 }
 
 function runProbe(
   client: DaemonProbeClient,
   timeoutMs: number,
   retry?: { delay: number; pending: () => boolean },
+  waitingForRelayHello?: () => boolean,
 ) {
   return new Promise<{ client: DaemonProbeClient; serverId: string; hostname: string | null }>(
     (resolve, reject) => {
@@ -358,7 +366,7 @@ function runProbe(
           reject(new StalledRelay());
           void client.close().catch(() => undefined);
         }, retry.delay);
-      const timer = setTimeout(() => {
+      const expire = () => {
         cancelled = true;
         clearTimeout(check);
         void client.close().catch(() => undefined);
@@ -368,6 +376,13 @@ function runProbe(
             lastError: client.lastError ?? null,
           }),
         );
+      };
+      // On cellular the relay can already be forwarding the authenticated hello
+      // when the startup deadline fires. Allow one bounded grace period only
+      // on an open socket, including a replacement dial. Never retry a rejection.
+      let timer = setTimeout(() => {
+        if (waitingForRelayHello?.()) timer = setTimeout(expire, 2000);
+        else expire();
       }, timeoutMs);
 
       void client
@@ -429,6 +444,7 @@ function runProbe(
 }
 
 interface ProbeOptions {
+  mobileRelayStartup?: boolean;
   serverId?: string;
   timeoutMs?: number;
   password?: string;
@@ -465,7 +481,7 @@ export async function connectToDaemon(
   const timeout = resolveTimeout(connection, options);
   const result =
     connection.type === "relay"
-      ? await probeRelay(config, timeout, deps)
+      ? await probeRelay(config, timeout, deps, options?.mobileRelayStartup)
       : await connectAndProbe(config, timeout, deps);
   serverId = result.serverId;
   return result;

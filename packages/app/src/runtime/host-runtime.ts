@@ -267,6 +267,7 @@ export interface HostRuntimeControllerDeps {
     host: HostProfile;
     connection: HostConnection;
     timeoutMs?: number;
+    mobileRelayStartup?: boolean;
     invite?: string;
   }) => Promise<{
     client: DaemonClient;
@@ -811,7 +812,7 @@ function createDefaultDeps(
           getConnectedOrigin,
         }),
       ),
-    connectToDaemon: async ({ host, connection, timeoutMs, invite }) => {
+    connectToDaemon: async ({ host, connection, timeoutMs, mobileRelayStartup, invite }) => {
       if (connection.type === "routed") {
         const client = new DaemonClient(
           await buildRoutedProbeClientConfig({
@@ -834,6 +835,7 @@ function createDefaultDeps(
         ...(host.password ? { password: host.password } : {}),
         ...(invite ? { invite } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        ...(mobileRelayStartup ? { mobileRelayStartup } : {}),
         capabilities: appCapabilities,
         trace: createPerformanceTrace({ host: host.serverId, connection: connection.id }),
         createPluginClientBundleStore: createHostPluginClientBundleStore,
@@ -1459,7 +1461,9 @@ export class HostRuntimeController {
               const { client, serverId } = await this.deps.connectToDaemon({
                 host: this.host,
                 connection,
-                ...(mobileStartup && connection.type === "relay" ? { timeoutMs: 5000 } : {}),
+                ...(mobileStartup && connection.type === "relay"
+                  ? { timeoutMs: 5000, mobileRelayStartup: true }
+                  : {}),
               });
               if (serverId !== this.host.serverId) {
                 if (isPlaceholderServerId(this.host.serverId) && this.onReconcileServerId) {
