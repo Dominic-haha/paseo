@@ -12,7 +12,7 @@ export interface HistoryTarget {
 
 interface HistorySyncOptions {
   storage: Pick<AgentStorage, "get">;
-  backgroundClaudeIds?: () => Promise<string[]>;
+  backgroundAgentIds?: () => Promise<string[]>;
   list: AgentManager["listImportableSessions"];
   sync: (target: HistoryTarget, current: () => boolean) => Promise<boolean>;
   onFailure: (provider?: string) => void;
@@ -61,15 +61,15 @@ export class ProviderHistorySync {
   private background = false;
 
   constructor(private readonly options: HistorySyncOptions) {
-    this.background = !!options.backgroundClaudeIds;
+    this.background = !!options.backgroundAgentIds;
     if (this.background) this.schedule(CLAUDE_POLL_MS);
   }
 
   // Reader subscriptions disappear when iOS suspends the app. Track only
-  // existing local Claude agents. Never import an agent just to watch it.
+  // existing local desktop agents. Never import an agent just to watch it.
   private async refreshBackground() {
-    if (!this.background || !this.options.backgroundClaudeIds) return;
-    const ids = new Set(await this.options.backgroundClaudeIds());
+    if (!this.background || !this.options.backgroundAgentIds) return;
+    const ids = new Set(await this.options.backgroundAgentIds());
     if (!this.background) return;
     for (const [id, watch] of this.watches) {
       if (!watch.readers && !ids.has(id)) this.watches.delete(id);
@@ -261,14 +261,14 @@ export class ProviderHistorySync {
       const groups = new Map<string, Array<{ target: HistoryTarget; watch: Watch }>>();
       for (const [agentId, watch] of this.watches) {
         const target = await this.target(agentId);
-        if (!target || (!watch.readers && target.provider !== "claude")) continue;
+        if (!target || (!watch.readers && !fastHistory(target.provider))) continue;
         const { provider } = target;
         const group = groups.get(provider) ?? [];
         group.push({ target, watch });
         groups.set(provider, group);
       }
       // Deliver foreground work before hydrating any background changes.
-      groups.get("claude")?.sort((a, b) => b.watch.readers - a.watch.readers);
+      for (const group of groups.values()) group.sort((a, b) => b.watch.readers - a.watch.readers);
       const scanOthers = Date.now() >= this.nextOtherScan;
       if (scanOthers) this.nextOtherScan = Date.now() + POLL_MS;
       await Promise.all(

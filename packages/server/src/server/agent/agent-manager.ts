@@ -3849,15 +3849,18 @@ export class AgentManager {
 
   private createHistorySync() {
     if (this.registry) {
+      const claudeDesktop = process.env.MOODYTIGER_CLAUDE_DESKTOP === "1";
+      const codexDesktop = process.env.MOODYTIGER_CODEX_DESKTOP === "1";
       return new ProviderHistorySync({
         storage: this.registry,
-        backgroundClaudeIds:
-          process.env.MOODYTIGER_CLAUDE_DESKTOP === "1"
+        backgroundAgentIds:
+          claudeDesktop || codexDesktop
             ? async () =>
                 (await this.requireRegistry().listActive())
                   .filter(
                     (r) =>
-                      r.provider === "claude" &&
+                      ((claudeDesktop && r.provider === "claude") ||
+                        (codexDesktop && r.provider === "codex")) &&
                       r.persistence?.sessionId &&
                       !r.background &&
                       !r.internal &&

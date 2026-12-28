@@ -868,7 +868,7 @@ function makeStoredProviderSession(input: {
   };
 }
 
-function watchProviderHistory(provider = "codex", backgroundClaudeIds?: () => Promise<string[]>) {
+function watchProviderHistory(provider = "codex", backgroundAgentIds?: () => Promise<string[]>) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-05-01T00:00:00Z"));
   const storage = {
@@ -907,7 +907,7 @@ function watchProviderHistory(provider = "codex", backgroundClaudeIds?: () => Pr
     list,
     sync,
     onFailure,
-    backgroundClaudeIds,
+    backgroundAgentIds,
   });
   onTestFinished(() => {
     watcher.stop();
@@ -2415,4 +2415,39 @@ test("Codex desktop sync waits for a stable revision and releases its watcher", 
   expect(sync).toHaveBeenCalledTimes(2);
   release();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test("Codex desktop catches up while the phone is closed, only for registered active chats", async () => {
+  vi.stubEnv("MOODYTIGER_CODEX_DESKTOP", "1");
+  onTestFinished(() => vi.unstubAllEnvs());
+  const ids = ["one", "archived"];
+  const { watcher, advanceStamp, sync } = watchProviderHistory("codex", async () => ids);
+  await vi.advanceTimersByTimeAsync(1800);
+  expect(sync).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(800);
+  expect(sync).toHaveBeenCalledOnce();
+  expect(sync.mock.calls[0]).toEqual([
+    expect.objectContaining({ agentId: "one" }),
+    expect.any(Function),
+  ]);
+  const release = watcher.watch(["one"]);
+  await vi.advanceTimersByTimeAsync(400);
+  expect(sync).toHaveBeenCalledOnce();
+  release();
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(3500);
+  expect(sync).toHaveBeenCalledTimes(2);
+  ids.length = 0;
+  advanceStamp();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sync).toHaveBeenCalledTimes(2);
+});
+
+test("Codex does not scan in the background when desktop sync is disabled", async () => {
+  vi.stubEnv("MOODYTIGER_CODEX_DESKTOP", "0");
+  onTestFinished(() => vi.unstubAllEnvs());
+  const { sync, list } = watchProviderHistory("codex", async () => ["one"]);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sync).not.toHaveBeenCalled();
+  expect(list).not.toHaveBeenCalled();
 });
