@@ -18,6 +18,7 @@ import { RootApp } from "./src/root-app";
 import { sweepOrphanedWorkspaceDrafts } from "./src/workspace-tabs/sweep-orphaned-drafts";
 import { hydrateLastWorkspaceSelection } from "./src/stores/navigation-active-workspace-store";
 import { queryClient } from "./src/data/query-client";
+import { getOrCreateClientId } from "./src/utils/client-id";
 import { getHostRuntimeStore } from "./src/runtime/host-runtime";
 import { useSessionStore } from "./src/stores/session-store";
 import { pluginAudioOutput } from "./src/plugins/audio-output";
@@ -27,10 +28,12 @@ import { pluginListQueryKey } from "./src/plugins/plugin-list";
 import { pluginRegistry } from "./src/plugins/registry";
 
 startWatchdog();
-// Start both storage reads before mounting the router. The layout reuses this boot promise.
+// Start independent storage reads before mounting the router. The layout reuses this boot promise.
 const hosts = getHostRuntimeStore();
 void hydrateLastWorkspaceSelection();
 if (isNative) {
+  // All probes reuse the resolver's in-flight read. A failed preload is retried on demand.
+  void getOrCreateClientId().catch(() => undefined);
   void hosts
     .boot({ mobile: true })
     .catch((error) => console.error("[HostRuntime] Early boot failed", error));

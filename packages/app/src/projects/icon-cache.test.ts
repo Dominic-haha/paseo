@@ -57,6 +57,21 @@ describe("ProjectIconCache", () => {
     expect(reader.query(target, true, () => null, false).initialData).toEqual(icon);
   });
 
+  it("keeps a live icon result when the startup cache arrives later", async () => {
+    const storage = new MemoryStorage();
+    const writer = new ProjectIconCache(storage);
+    writer.setHosts([target.serverId]);
+    await writer.query(target, true, () => clientWith(icon), true).queryFn();
+    await writer.flush();
+
+    const reader = new ProjectIconCache(storage);
+    reader.setHosts([target.serverId]);
+    await reader.query(target, true, () => clientWith(null), true).queryFn();
+    await reader.restore();
+    expect(reader.query(target, true, () => null, false).initialData).toBeNull();
+    await reader.flush();
+  });
+
   it("persists an explicit no-icon result", async () => {
     const storage = new MemoryStorage();
     const writer = new ProjectIconCache(storage);

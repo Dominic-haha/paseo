@@ -2413,9 +2413,10 @@ export class HostRuntimeStore {
           shouldPersistHosts = true;
         }
       }
-      projectIconCache.setHosts(profiles.map((profile) => profile.serverId));
-      await projectIconCache.restore();
+      // syncHosts registers the active icon keys and starts dialing. Cached artwork
+      // can hydrate alongside the handshake without blocking the first probe.
       this.setHostsAndSync(profiles);
+      await projectIconCache.restore();
     } catch (error) {
       console.error("[HostRuntime] Failed to load host registry from storage", error);
     } finally {

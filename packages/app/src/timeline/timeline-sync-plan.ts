@@ -1,3 +1,4 @@
+import { isNative } from "@/constants/platform";
 import { TIMELINE_FETCH_PAGE_SIZE } from "@/timeline/timeline-fetch-policy";
 
 export interface TimelineSyncCursor {
@@ -59,9 +60,11 @@ export function planTimelineTailFetch() {
 export function planTimelineResumeFetch(
   range: { epoch: string; endSeq: number } | null | undefined,
 ): ProjectedTimelineForwardFetchPlan {
-  return range
-    ? planTimelineCatchUpAfter({ epoch: range.epoch, seq: range.endSeq })
-    : planTimelineTailFetch();
+  if (range) return planTimelineCatchUpAfter({ epoch: range.epoch, seq: range.endSeq });
+  // A phone opening an uncached chat needs the latest turns first. Preserve
+  // whole turns and normal page sizes for scrolling, replacement and catch-up.
+  const tail = planTimelineTailFetch();
+  return isNative ? { ...tail, limit: 16 } : tail;
 }
 
 /**
