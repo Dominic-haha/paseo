@@ -7,6 +7,7 @@ import {
 } from "./timeline-sync-plan";
 import {
   consumeForcedTimelineTailReplacement,
+  matchesInitialTimelinePage,
   createViewedTimelineSync,
   FRESHNESS_CHECK_QUIET_MS,
   type TimelineResponsePayload,
@@ -1910,4 +1911,38 @@ test("discarded outcome stops without replacing the tail and clears the running 
   retryFetch.respond({ hasNewer: false, seq: 160, outcome: "applied" });
   await vi.waitFor(() => expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("ready"));
   world.sync.dispose();
+});
+
+test("inline history only serves the original conversation and unchanged cursor", () => {
+  const page: TimelineResponsePayload = {
+    requestId: "req",
+    agentId: "a",
+    agent: null,
+    direction: "after",
+    projection: "projected",
+    epoch: "ep",
+    reset: false,
+    staleCursor: false,
+    gap: false,
+    window: { minSeq: 0, maxSeq: 1, nextSeq: 2 },
+    startCursor: null,
+    endCursor: null,
+    hasOlder: false,
+    hasNewer: false,
+    entries: [],
+    error: null,
+  };
+  const sent = { epoch: "ep", seq: 1 };
+  const applied = { epoch: "ep", endSeq: 1 };
+  expect(matchesInitialTimelinePage(page, "a", sent, applied)).toBe(true);
+  expect(matchesInitialTimelinePage(page, "b", sent, applied)).toBe(false);
+  expect(matchesInitialTimelinePage(page, "a", sent, { ...applied, endSeq: 2 })).toBe(false);
+  expect(matchesInitialTimelinePage(page, "a", sent, { ...applied, epoch: "new" })).toBe(false);
+  expect(matchesInitialTimelinePage(page, "a", undefined, undefined)).toBe(false);
+  expect(
+    matchesInitialTimelinePage({ ...page, direction: "tail" }, "a", undefined, undefined),
+  ).toBe(true);
+  expect(matchesInitialTimelinePage({ ...page, direction: "tail" }, "a", undefined, applied)).toBe(
+    false,
+  );
 });

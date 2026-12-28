@@ -432,6 +432,7 @@ function createSessionForTest(options: SessionForTestOptions = {}): Session {
       paseoHome: options.paseoHome ?? "/tmp/paseo-home",
     }),
     agentManager: asAgentManager({
+      providerHistorySync: { watch: vi.fn(() => () => {}) },
       listAgents: vi.fn(() => []),
       listProviderAvailability: vi.fn(async () => []),
       invalidateProviderAvailability: vi.fn(),
@@ -5878,6 +5879,60 @@ test("acknowledges a timeline subscription only to its socket source", async () 
       },
     },
   ]);
+});
+
+test("inline timeline subscription returns one bounded page and falls back on read failure", async () => {
+  const messages: SessionOutboundMessage[] = [];
+  const fetchTimeline = vi.fn().mockResolvedValue({
+    epoch: "epoch",
+    retirementCount: 0,
+    rows: [],
+    startSeq: null,
+    endSeq: null,
+    hasOlder: false,
+    hasNewer: false,
+    window: { minSeq: 0, maxSeq: 0, nextSeq: 1 },
+    reset: false,
+    staleCursor: false,
+    gap: false,
+    retirements: [],
+  });
+  const session = createSessionForTest({
+    messages,
+    agentManager: {
+      fetchTimeline,
+      getAgent: () => null,
+      hasStoredHistory: async () => true,
+      reconcilePendingProviderSwitch: async () => {},
+    },
+    agentStorage: { get: async () => createStoredAgentRecord({ id: "agent-a", cwd: "/tmp/repo" }) },
+  });
+  const source = {};
+  session.updateClientCapabilities({ selective_agent_timeline: true }, source);
+  const request = {
+    type: "agent.timeline.set_subscription.request",
+    agentIds: ["agent-a"],
+    includeInitialPage: true,
+  } as const;
+  const subscribe = (requestId: string, agentIds = ["agent-a"]) =>
+    session.handleMessage({ ...request, requestId, agentIds }, source);
+  await subscribe("first");
+  expect(fetchTimeline).toHaveBeenCalledWith(
+    "agent-a",
+    expect.objectContaining({ direction: "tail", limit: 16, wholeTurns: true }),
+  );
+  expect(messages.at(-1)).toMatchObject({
+    payload: { initialPage: { agentId: "agent-a", direction: "tail", entries: [] } },
+  });
+  await subscribe("many", ["agent-a", "agent-b"]);
+  expect(fetchTimeline).toHaveBeenCalledTimes(1);
+  fetchTimeline.mockRejectedValueOnce(new Error("retry later"));
+  await subscribe("fallback");
+  expect(messages.at(-1)).toMatchObject({
+    type: "agent.timeline.set_subscription.response",
+    payload: { requestId: "fallback" },
+  });
+  expect(messages.at(-1)).not.toHaveProperty("payload.initialPage");
 });
 
 test("unions viewed timelines across socket sources and removes detached sources", async () => {

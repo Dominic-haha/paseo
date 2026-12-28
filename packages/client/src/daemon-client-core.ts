@@ -5120,6 +5120,7 @@ export class DaemonClientCore {
     agentIds: string[],
     options?: {
       signal?: AbortSignal;
+      includeInitialPage?: boolean;
       /** The caller's position per chat; the response answers whether each is at the head. */
       cursors?: Record<string, { epoch: string; seq: number }>;
     },
@@ -5129,6 +5130,9 @@ export class DaemonClientCore {
       {
         type: "agent.timeline.set_subscription.request",
         agentIds,
+        ...(options?.includeInitialPage && agentIds.length === 1
+          ? { includeInitialPage: true }
+          : {}),
         // COMPAT(timelineFreshnessCheck): added after v0.15.3, remove after 2027-05-09.
         ...(options?.cursors &&
         this.lastServerInfoMessage?.features?.timelineFreshnessCheck === true

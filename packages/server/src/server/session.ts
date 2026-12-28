@@ -1938,7 +1938,40 @@ export class Session {
     const owner = this.subscribeAgentTimelines(agentIds);
     const freshness = msg.cursors
       ? await this.answerTimelineFreshness(agentIds, msg.cursors, source)
-      : {};
+      : undefined;
+    // The subscription already owns live events. Return a small first page in the
+    // same round trip on mobile. Scoped and legacy readers retain the normal fetch.
+    const id = agentIds[0];
+    let initialPage;
+    if (
+      msg.includeInitialPage &&
+      source &&
+      !this.authorization.hasScope() &&
+      agentIds.length === 1 &&
+      id &&
+      freshness?.timelines[id] !== "current"
+    ) {
+      const cursor = msg.cursors?.[id];
+      try {
+        const page = await this.buildTimelinePage(
+          {
+            type: "fetch_agent_timeline_request",
+            requestId: msg.requestId,
+            agentId: id,
+            wholeTurns: true,
+            direction: cursor ? "after" : "tail",
+            cursor,
+            limit: cursor ? 40 : 16,
+          },
+          source,
+        );
+        if (Buffer.byteLength(JSON.stringify(page.payload)) <= 128 * 1024) {
+          initialPage = page.payload;
+        }
+      } catch (error) {
+        this.sessionLogger.debug({ err: error }, "Deferring initial timeline page to normal fetch");
+      }
+    }
     this.emitForSource(
       {
         type: "agent.timeline.set_subscription.response",
@@ -1947,6 +1980,7 @@ export class Session {
           requestId: msg.requestId,
           subscriptionId: owner.responseId,
           ...freshness,
+          ...(initialPage ? { initialPage } : {}),
         },
       },
       source,
@@ -10874,104 +10908,108 @@ export class Session {
     });
   }
 
+  private async buildTimelinePage(
+    msg: Extract<SessionInboundMessage, { type: "fetch_agent_timeline_request" }>,
+    source?: object,
+  ): Promise<Extract<SessionOutboundMessage, { type: "fetch_agent_timeline_response" }>> {
+    const direction: AgentTimelineFetchDirection = msg.direction ?? (msg.cursor ? "after" : "tail");
+    const projection = "projected" as const;
+    const cursor = msg.cursor ? this.readWireCursor(msg.cursor, source) : undefined;
+    const historySource = await this.resolveAgentHistorySource(msg.agentId);
+    const historyProvider =
+      historySource.kind === "live" ? historySource.agent.provider : historySource.record.provider;
+
+    const fetchedControlTimeline = await this.agentManager.fetchTimeline(msg.agentId, {
+      direction,
+      cursor,
+      limit: msg.limit,
+      wholeTurns: msg.wholeTurns,
+    });
+    const record =
+      historySource.kind === "stored"
+        ? historySource.record
+        : await this.agentStorage.get(msg.agentId);
+    const agentPayload = this.projectTimelineAgent({
+      agentId: msg.agentId,
+      source: historySource,
+      record,
+    });
+    const selectedTimeline = {
+      timeline: fetchedControlTimeline,
+      entries: fetchedControlTimeline.rows,
+      startSeq: fetchedControlTimeline.startSeq,
+      endSeq: fetchedControlTimeline.endSeq,
+      hasOlder: fetchedControlTimeline.hasOlder,
+      hasNewer: fetchedControlTimeline.hasNewer,
+    };
+    const epoch = this.wireEpoch(
+      fetchedControlTimeline.epoch,
+      fetchedControlTimeline.retirementCount,
+      source,
+    );
+    const startCursor =
+      selectedTimeline.startSeq !== null ? { epoch, seq: selectedTimeline.startSeq } : null;
+    const endCursor =
+      selectedTimeline.endSeq !== null ? { epoch, seq: selectedTimeline.endSeq } : null;
+    const entries = selectedTimeline.entries.filter((entry) =>
+      this.supportsTimelineItem(entry.item, source),
+    );
+
+    return {
+      type: "fetch_agent_timeline_response",
+      payload: {
+        requestId: msg.requestId,
+        agentId: msg.agentId,
+        agent: agentPayload,
+        direction,
+        projection,
+        epoch,
+        reset: fetchedControlTimeline.reset,
+        staleCursor: fetchedControlTimeline.staleCursor,
+        gap: fetchedControlTimeline.gap,
+        window: selectedTimeline.timeline.window,
+        startCursor,
+        endCursor,
+        hasOlder: selectedTimeline.hasOlder,
+        hasNewer: selectedTimeline.hasNewer,
+        ...(msg.mergeWindow === true ? { mergeWindow: true } : {}),
+        ...(this.appliesRewinds(source) ? { retirements: fetchedControlTimeline.retirements } : {}),
+        activeSegmentStartSeq: fetchedControlTimeline.activeSegmentStartSeq,
+        entries: entries.map((entry) => {
+          const payloadEntry = {
+            // A row keeps the provider that wrote it; older rows have none.
+            provider: entry.provider ?? historyProvider,
+            item: entry.item,
+            timestamp: entry.timestamp,
+            seqStart: entry.seqStart,
+            seqEnd: entry.seqEnd,
+            sourceSeqRanges: entry.sourceSeqRanges,
+            turnMetrics: entry.turnMetrics,
+            turnId: undefined as string | undefined,
+            collapsed: (
+              source
+                ? this.supportsForSource(CLIENT_CAPS.reasoningMergeEnum, source)
+                : this.supports(CLIENT_CAPS.reasoningMergeEnum)
+            )
+              ? entry.collapsed
+              : entry.collapsed.filter((value) => value !== "reasoning_merge"),
+          };
+          payloadEntry.turnId = entry.turnId;
+          return payloadEntry;
+        }),
+        error: null,
+      },
+    };
+  }
+
   private async handleFetchAgentTimelineRequest(
     msg: Extract<SessionInboundMessage, { type: "fetch_agent_timeline_request" }>,
     source?: object,
   ): Promise<void> {
     const direction: AgentTimelineFetchDirection = msg.direction ?? (msg.cursor ? "after" : "tail");
     const projection = "projected" as const;
-    const cursor = msg.cursor ? this.readWireCursor(msg.cursor, source) : undefined;
-
     try {
-      const historySource = await this.resolveAgentHistorySource(msg.agentId);
-      const historyProvider =
-        historySource.kind === "live"
-          ? historySource.agent.provider
-          : historySource.record.provider;
-
-      const fetchedControlTimeline = await this.agentManager.fetchTimeline(msg.agentId, {
-        direction,
-        cursor,
-        limit: msg.limit,
-        wholeTurns: msg.wholeTurns,
-      });
-      const record =
-        historySource.kind === "stored"
-          ? historySource.record
-          : await this.agentStorage.get(msg.agentId);
-      const agentPayload = this.projectTimelineAgent({
-        agentId: msg.agentId,
-        source: historySource,
-        record,
-      });
-      const selectedTimeline = {
-        timeline: fetchedControlTimeline,
-        entries: fetchedControlTimeline.rows,
-        startSeq: fetchedControlTimeline.startSeq,
-        endSeq: fetchedControlTimeline.endSeq,
-        hasOlder: fetchedControlTimeline.hasOlder,
-        hasNewer: fetchedControlTimeline.hasNewer,
-      };
-      const epoch = this.wireEpoch(
-        fetchedControlTimeline.epoch,
-        fetchedControlTimeline.retirementCount,
-        source,
-      );
-      const startCursor =
-        selectedTimeline.startSeq !== null ? { epoch, seq: selectedTimeline.startSeq } : null;
-      const endCursor =
-        selectedTimeline.endSeq !== null ? { epoch, seq: selectedTimeline.endSeq } : null;
-      const entries = selectedTimeline.entries.filter((entry) =>
-        this.supportsTimelineItem(entry.item, source),
-      );
-
-      const response: SessionOutboundMessage = {
-        type: "fetch_agent_timeline_response",
-        payload: {
-          requestId: msg.requestId,
-          agentId: msg.agentId,
-          agent: agentPayload,
-          direction,
-          projection,
-          epoch,
-          reset: fetchedControlTimeline.reset,
-          staleCursor: fetchedControlTimeline.staleCursor,
-          gap: fetchedControlTimeline.gap,
-          window: selectedTimeline.timeline.window,
-          startCursor,
-          endCursor,
-          hasOlder: selectedTimeline.hasOlder,
-          hasNewer: selectedTimeline.hasNewer,
-          ...(msg.mergeWindow === true ? { mergeWindow: true } : {}),
-          ...(this.appliesRewinds(source)
-            ? { retirements: fetchedControlTimeline.retirements }
-            : {}),
-          activeSegmentStartSeq: fetchedControlTimeline.activeSegmentStartSeq,
-          entries: entries.map((entry) => {
-            const payloadEntry = {
-              // A row keeps the provider that wrote it; older rows have none.
-              provider: entry.provider ?? historyProvider,
-              item: entry.item,
-              timestamp: entry.timestamp,
-              seqStart: entry.seqStart,
-              seqEnd: entry.seqEnd,
-              sourceSeqRanges: entry.sourceSeqRanges,
-              turnMetrics: entry.turnMetrics,
-              turnId: undefined as string | undefined,
-              collapsed: (
-                source
-                  ? this.supportsForSource(CLIENT_CAPS.reasoningMergeEnum, source)
-                  : this.supports(CLIENT_CAPS.reasoningMergeEnum)
-              )
-                ? entry.collapsed
-                : entry.collapsed.filter((value) => value !== "reasoning_merge"),
-            };
-            payloadEntry.turnId = entry.turnId;
-            return payloadEntry;
-          }),
-          error: null,
-        },
-      };
+      const response = await this.buildTimelinePage(msg, source);
       if (source && this.onMessageToSource) {
         try {
           const authorized = this.delivery.authorizeReply(response, source);

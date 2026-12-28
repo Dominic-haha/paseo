@@ -213,6 +213,7 @@ export interface TimelinePageResult {
 }
 
 export interface TimelineResponseApplyOptions {
+  initialPage?: TimelineResponsePayload;
   /**
    * Discard an overflowing `after` page instead of committing it, returning `"overflow"` so the
    * caller immediately supersedes it with a fresh tail fetch.
@@ -224,6 +225,17 @@ export type TimelineResponsePayload = Extract<
   SessionOutboundMessage,
   { type: "fetch_agent_timeline_response" }
 >["payload"];
+
+export function matchesInitialTimelinePage(
+  page: TimelineResponsePayload,
+  agentId: string,
+  sent: { epoch: string; seq: number } | undefined,
+  applied: { epoch: string; endSeq: number } | undefined,
+): boolean {
+  if (page.agentId !== agentId || page.error || page.projection !== "projected") return false;
+  if (!sent) return !applied && page.direction === "tail";
+  return page.direction === "after" && applied?.epoch === sent.epoch && applied.endSeq === sent.seq;
+}
 
 export function consumeForcedTimelineTailReplacement(
   payload: TimelineResponsePayload,
@@ -453,6 +465,7 @@ export interface ViewedTimelineSyncPorts {
     cursors?: Record<string, { epoch: string; seq: number }>,
   ): {
     ready: Promise<{
+      initialPage?: TimelineResponsePayload;
       timelines?: Record<string, TimelineFreshness>;
       agents?: Record<string, AgentSnapshotPayload>;
     } | void>;
@@ -991,6 +1004,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     generation: number,
     request: CatchUpRequest,
     fallbackToLatestTailOnOverflow: boolean,
+    initialPage?: TimelineResponsePayload,
   ): Promise<void> => {
     if (!ownsCatchUp(agentId, generation)) return;
 
@@ -1000,7 +1014,9 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       const page = await ports.fetchPage(
         agentId,
         request.page,
-        discardOnOverflow ? { discardOnOverflow: true } : undefined,
+        initialPage || discardOnOverflow
+          ? { ...(initialPage ? { initialPage } : {}), discardOnOverflow }
+          : undefined,
       );
       if (!ownsCatchUp(agentId, generation)) return;
       if (page.outcome === "overflow") {
@@ -1088,6 +1104,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     agentId: string,
     options: {
       request?: CatchUpRequest;
+      initialPage?: TimelineResponsePayload;
       supersede?: boolean;
     } = {},
   ) => {
@@ -1137,13 +1154,14 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       generation,
       nextRequest,
       nextRequest.kind === "resume" || !applied,
+      options.initialPage,
     ).finally(() => {
       inFlightCatchUps.delete(attempt);
       startAcknowledgedCatchUps();
     });
   };
 
-  const startAcknowledgedCatchUps = () => {
+  const startAcknowledgedCatchUps = (initialPage?: TimelineResponsePayload) => {
     const visible = visibleAgentIds();
     const ordered = [
       ...visible.filter(isAcknowledged),
@@ -1156,6 +1174,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
       if (current?.status === "running" || (current && !pendingCatchUp)) continue;
       startCatchUp(agentId, {
         request: pendingCatchUp,
+        initialPage: !pendingCatchUp && initialPage?.agentId === agentId ? initialPage : undefined,
         supersede: Boolean(pendingCatchUp),
       });
     }
@@ -1243,6 +1262,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     const checked = Object.keys(cursors ?? {});
     askDaemonAboutFreshness(checked);
     notifyListeners();
+    let initialPage: TimelineResponsePayload | undefined;
     let timelines: Record<string, TimelineFreshness> | undefined;
     try {
       const previous = observation;
@@ -1253,6 +1273,7 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
         void previous?.handle.release().catch(ports.reportError);
       });
       timelines = answer ? answer.timelines : undefined;
+      initialPage = answer?.initialPage;
     } catch (error) {
       if (isReconcileSuperseded(generation)) return;
       membershipNeedsRetry = true;
@@ -1266,7 +1287,16 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
     if (isReconcileSuperseded(generation)) return;
     acknowledged = requested;
     applyFreshnessAnswer(checked, timelines);
-    startAcknowledgedCatchUps();
+    // Never reuse a page after a live event advanced the cursor, a gap was
+    // queued or the viewed conversation changed during the round trip.
+    const id = requested[0];
+    startAcknowledgedCatchUps(
+      requested.length === 1 &&
+        initialPage &&
+        matchesInitialTimelinePage(initialPage, id, cursors?.[id], ports.readCursor(id))
+        ? initialPage
+        : undefined,
+    );
   };
 
   const retryVisibleAgentTimeline = (agentId: string) => {

@@ -307,7 +307,10 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
       canCheckFreshness: () =>
         client.getLastServerInfoMessage()?.features?.timelineFreshnessCheck === true,
       observe: (agentIds, cursors) => {
-        const observation = client.observeTimeline(agentIds, { cursors });
+        const observation = client.observeTimeline(agentIds, {
+          cursors,
+          includeInitialPage: isNative && agentIds.length === 1,
+        });
         observation.subscribe({
           snapshot: () => {},
           update: (message) => {

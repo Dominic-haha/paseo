@@ -2575,6 +2575,7 @@ export const TimelineFreshnessSchema = z.enum(["current", "behind"]);
 export const SetAgentTimelineSubscriptionRequestMessageSchema = z.object({
   type: z.literal("agent.timeline.set_subscription.request"),
   agentIds: z.array(z.string()),
+  includeInitialPage: z.boolean().optional(),
   requestId: z.string(),
   // COMPAT(timelineFreshnessCheck): added after v0.15.3, remove after 2027-05-09.
   cursors: z.record(z.string(), AgentTimelineCursorSchema).optional(),
@@ -6302,6 +6303,7 @@ export const ProviderSubagentUpdateMessageSchema = z.object({
 export const SetAgentTimelineSubscriptionResponseMessageSchema = z.object({
   type: z.literal("agent.timeline.set_subscription.response"),
   payload: z.object({
+    initialPage: FetchAgentTimelineResponseMessageSchema.shape.payload.optional(),
     subscriptionId: z.string().optional(),
     agentIds: z.array(z.string()),
     requestId: z.string(),

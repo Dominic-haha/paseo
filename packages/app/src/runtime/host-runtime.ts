@@ -3685,7 +3685,12 @@ export class HostRuntimeStore {
     // A page served before a rewind this client applied is asked for again. Seqs only grow within
     // an epoch, so the next page includes the rewind unless another one landed meanwhile.
     for (let attempt = 1; ; attempt += 1) {
-      const page = await directory.fetchTimeline(agentId, request);
+      // An inline page belongs to this subscription only. A stale page still
+      // takes the normal rewind retry, which must always go back to the host.
+      const page =
+        attempt === 1 && options?.initialPage?.agentId === agentId
+          ? options.initialPage
+          : await directory.fetchTimeline(agentId, request);
       if (!owner || useSessionStore.getState().sessions[serverId]?.viewedTimelineSync !== owner) {
         return { page, outcome: "discarded" };
       }
@@ -3729,6 +3734,9 @@ export class HostRuntimeStore {
           return {
             ready: observation.ready.then((answer) => {
               if (answer?.agents) keepAgents(answer.agents);
+              const agent = answer?.initialPage?.agent;
+              if (agent && agent.id === answer?.initialPage?.agentId)
+                keepAgents({ [agent.id]: agent });
               return answer;
             }),
             release: () => observation.release(),
