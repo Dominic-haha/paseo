@@ -741,6 +741,34 @@ describe("relay external socket reconnect behavior", () => {
     await server.close();
   });
 
+  test("an iOS relay survives a brief suspension but still expires after two silent minutes", async () => {
+    const previous = process.env.MOODYTIGER_HISTORY_SYNC;
+    process.env.MOODYTIGER_HISTORY_SYNC = "1";
+    const server = createServer();
+    try {
+      const socket = new MockSocket();
+      await server.attachExternalSocket(socket, { transport: "relay" });
+      socket.emit(
+        "message",
+        JSON.stringify({
+          ...createHelloMessage("ios-suspend"),
+          clientType: "mobile",
+          clientInfo: { platform: "ios" },
+        }),
+      );
+      await vi.waitFor(() => expect(sentServerInfoEnvelopes(socket)).toHaveLength(1));
+      socket.emit("message", JSON.stringify({ type: "ping" }));
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(socket.readyState).toBe(1);
+      await vi.advanceTimersByTimeAsync(41_000);
+      expect(socket.readyState).toBe(3);
+    } finally {
+      if (previous === undefined) delete process.env.MOODYTIGER_HISTORY_SYNC;
+      else process.env.MOODYTIGER_HISTORY_SYNC = previous;
+      await server.close();
+    }
+  });
+
   test("still reaps an ordinary socket whose heartbeat stalls past the application lease", async () => {
     const server = createServer();
     const socket = new MockSocket();

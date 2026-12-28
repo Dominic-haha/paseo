@@ -7,31 +7,35 @@ export const MAX_PHYSICAL_SOCKET_BUFFERED_BYTES = 64 * 1024 * 1024;
 export const APPLICATION_SOCKET_LEASE_MS = 45_000;
 export const APPLICATION_SOCKET_LEASE_CHECK_INTERVAL_MS = 10_000;
 
+// UIKit can suspend JS after its short background task. Allow a bounded
+// return window on mobile relays without extending authentication expiry.
+const IOS_RELAY_LEASE_MS = 120_000;
+
 type Clock = () => number;
 
 export class ApplicationSocketLease<TSocket extends object> {
-  private readonly deadlines = new Map<TSocket, number>();
+  private readonly leases = new Map<TSocket, { deadline: number; duration: number }>();
 
   constructor(private readonly clock: Clock = Date.now) {}
 
-  claim(socket: TSocket): void {
-    this.deadlines.set(socket, this.clock() + APPLICATION_SOCKET_LEASE_MS);
+  claim(socket: TSocket, iosRelay = false): void {
+    const duration = iosRelay ? IOS_RELAY_LEASE_MS : APPLICATION_SOCKET_LEASE_MS;
+    this.leases.set(socket, { deadline: this.clock() + duration, duration });
   }
 
   renew(socket: TSocket): void {
-    if (this.deadlines.has(socket)) {
-      this.claim(socket);
-    }
+    const lease = this.leases.get(socket);
+    if (lease) lease.deadline = this.clock() + lease.duration;
   }
 
   release(socket: TSocket): void {
-    this.deadlines.delete(socket);
+    this.leases.delete(socket);
   }
 
   listExpired(): TSocket[] {
     const now = this.clock();
     const expired: TSocket[] = [];
-    for (const [socket, deadline] of this.deadlines) {
+    for (const [socket, { deadline }] of this.leases) {
       if (deadline > now) continue;
       expired.push(socket);
     }
@@ -39,7 +43,7 @@ export class ApplicationSocketLease<TSocket extends object> {
   }
 
   clear(): void {
-    this.deadlines.clear();
+    this.leases.clear();
   }
 }
 

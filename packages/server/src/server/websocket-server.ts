@@ -5052,6 +5052,17 @@ export class VoiceAssistantWebSocketServer {
     return this.pluginSockets.has(ws);
   }
 
+  private claimApplicationLease(ws: WebSocketLike, connection: SessionConnection): void {
+    // Plugin sockets are supervised child IPC and never claim an application lease.
+    if (this.isAnyPluginSocket(ws)) return;
+    const iosRelay =
+      process.env.MOODYTIGER_HISTORY_SYNC === "1" &&
+      connection.clientType === "mobile" &&
+      connection.clientInfo?.platform === "ios" &&
+      this.socketIdentities.get(ws)?.transport === "relay";
+    this.applicationSocketLease.claim(ws, iosRelay);
+  }
+
   private handleRawMessage(
     ws: WebSocketLike,
     data: Buffer | ArrayBuffer | Buffer[] | string,
@@ -5101,11 +5112,7 @@ export class VoiceAssistantWebSocketServer {
       logSkippedInboundElements(log, message, parsedMessage.skipped);
 
       if (message.type === "ping" && activeConnection) {
-        // A plugin socket is IPC to a child this daemon already supervises, not
-        // an abandonable application socket.
-        if (!this.isAnyPluginSocket(ws)) {
-          this.applicationSocketLease.claim(ws);
-        }
+        this.claimApplicationLease(ws, activeConnection);
         this.sendToClient(ws, { type: "pong" });
         return;
       }
